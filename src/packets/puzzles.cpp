@@ -31,6 +31,17 @@ namespace Puzzles {
     static constexpr uint32_t SEELIES[] = { 70710010, 70330741, 74006087 };
     // where a Seelie flies home to (Lamp_Post)
     static constexpr uint32_t COURTS[] = { 70290293, 70330331, 70710006, 70900274 };
+    // a Prime Ice Construct: its shapes (TrueIce ProtoType) and the stands they go on
+    // (IceCreaturePoint). The game sends nothing when the ice melts, only the chest being opened
+    static constexpr uint32_t PRIME_ICE_PARTS[] = {
+        73094048, 73189006, 73189007, 73189008, 73189009, 73189010, 73189011, 73189012, 73189014, 73189015,
+        73189016, 73189017, 73189018, 73189019, 73189020, 73189021, 73189022, 73189023,
+    };
+    // the ice in front of a Prime Ice Construct's chest (MeltableIce), whose model other
+    // ice puzzles use too, so it only counts in a group that has a construct
+    static constexpr uint32_t MELTABLE_ICE[] = { 73174027, 73174028 };
+    // how far a Prime Ice Construct's chest may sit from one of its parts
+    static constexpr float PRIME_ICE_REACH = 15;
 
     // states: a locked chest, a lit torch or monument (201 to 299), a won trial,
     // a Seelie home at its court
@@ -39,6 +50,8 @@ namespace Puzzles {
     static constexpr size_t MAX_GROUPS = 20000;
     static constexpr size_t MAX_OBJECTS = 50000;
     static constexpr size_t MAX_DONE = 50000;
+    static constexpr size_t MAX_PARTS = 64;
+    static constexpr size_t MAX_PRIME_ICE = 2000;
 
     template <size_t N>
     static bool isAny(uint32_t gadget, const uint32_t (&list)[N]) {
@@ -52,6 +65,8 @@ namespace Puzzles {
         if (isAny(gadget, SEEDS_LIST)) return Part::Seed;
         if (isAny(gadget, SEELIES)) return Part::Seelie;
         if (isAny(gadget, COURTS)) return Part::Court;
+        if (isAny(gadget, PRIME_ICE_PARTS)) return Part::PrimeIce;
+        if (isAny(gadget, MELTABLE_ICE)) return Part::MeltableIce;
         return Part::None;
     }
 
@@ -71,6 +86,8 @@ namespace Puzzles {
         add(SEEDS_LIST, Part::Seed);
         add(SEELIES, Part::Seelie);
         add(COURTS, Part::Court);
+        add(PRIME_ICE_PARTS, Part::PrimeIce);
+        add(MELTABLE_ICE, Part::MeltableIce);
         return out;
     }
 
@@ -121,20 +138,28 @@ namespace Puzzles {
             // every placed object counts, a chest locked in a puzzle's group can come before its parts
             if (!o.group)
                 return;
-            if (m_groups.size() >= MAX_GROUPS || m_first.size() >= MAX_OBJECTS)
-                Clear();
             m_groups[o.group].insert(o.entity);
             m_first.emplace(o.entity, o);
             if (partOf(o.gadget, tables) != Part::None)
                 m_arrived.insert(o.group);
+            addPrimeIce(o, partOf(o.gadget, tables));
             break;
         case World::What::StateChanged:
             if (m_groups.count(o.group))
                 m_changed.insert(o.group);
             break;
         case World::What::Opened:
-            if (m_groups.count(o.group))
-                m_opened.insert(o.group);
+            if (m_groups.count(o.group)) {
+                m_opened[o.group];
+                World::Object chest = o;
+                auto first = m_first.find(o.entity);
+                if (first != m_first.end() && first->second.hasPos) {
+                    chest.pos = first->second.pos;
+                    chest.hasPos = true;
+                }
+                if (chest.hasPos)
+                    m_opened[o.group].push_back(chest);
+            }
             break;
         case World::What::SceneChanged:
             finish(world, tables, out);
@@ -150,12 +175,28 @@ namespace Puzzles {
             return;
         finish(world, tables, out);
         m_ms = ms;
+        // between moments, so one is never cut in two
+        if (m_groups.size() >= MAX_GROUPS || m_first.size() >= MAX_OBJECTS)
+            Clear();
+    }
+
+    // Kept over scene changes: melted ice isn't sent again when the player comes back
+    void Tracker::addPrimeIce(const World::Object& o, Part part) {
+        if (part != Part::PrimeIce && part != Part::MeltableIce)
+            return;
+        if (!m_primeIce.count(o.group) && m_primeIce.size() >= MAX_PRIME_ICE)
+            m_primeIce.clear();
+        PrimeIceGroup& group = m_primeIce[o.group];
+        group.construct = group.construct || part == Part::PrimeIce;
+        if (o.hasPos && (group.parts.count(o.config) || group.parts.size() < MAX_PARTS))
+            group.parts[o.config] = o.pos;
     }
 
     void Tracker::finish(const World::World& world, const GameTables::Tables& tables, std::vector<Solved>& out) {
         std::unordered_set<uint32_t> groups = m_arrived;
         groups.insert(m_changed.begin(), m_changed.end());
-        groups.insert(m_opened.begin(), m_opened.end());
+        for (auto& [group, chests] : m_opened)
+            groups.insert(group);
         for (uint32_t group : groups) {
             bool opened = m_opened.count(group) > 0;
             check(group, m_changed.count(group) > 0 || opened, opened, world, tables, out);
@@ -246,5 +287,17 @@ namespace Puzzles {
         // sits where the Seelie started, so only the ones seen flying home count
         if (court && !seelies.empty())
             add(SEELIE, 0, seelies);
+        // a chest opened next to a Prime Ice Construct's parts, its map item is at the chest
+        auto chests = m_opened.find(group);
+        auto primeIce = m_primeIce.find(group);
+        if (chests != m_opened.end() && primeIce != m_primeIce.end() && primeIce->second.construct)
+            for (const World::Object& chest : chests->second) {
+                bool near = std::any_of(primeIce->second.parts.begin(), primeIce->second.parts.end(), [&](const auto& part) {
+                    float dx = part.second.x - chest.pos.x, dz = part.second.z - chest.pos.z;
+                    return dx * dx + dz * dz <= PRIME_ICE_REACH * PRIME_ICE_REACH;
+                });
+                if (near)
+                    add(PRIME_ICE, chest.config, { chest });
+            }
     }
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -11,15 +12,17 @@
 namespace GameTables { class Tables; }
 
 // Puzzles the player solves while the overlay listens: torch puzzles, elemental
-// monuments, Tri-Yana Seeds, time trials and Seelies. All parts of one puzzle
-// share a group and the game sends each change of their state, so the group
-// says when the puzzle is done. One that comes in done already is left alone.
+// monuments, Tri-Yana Seeds, time trials, Seelies and Prime Ice Constructs. All
+// parts of one puzzle share a group and the game sends each change of their
+// state, so the group says when the puzzle is done. A Prime Ice Construct is done
+// when a chest next to its parts is opened. One that comes in done already is left
+// alone.
 
 namespace Puzzles {
     // HoYoLAB's types
-    inline constexpr int SEELIE = 18, TRIAL = 64, MONUMENT = 70, TORCH = 71, SEEDS = 407;
+    inline constexpr int SEELIE = 18, TRIAL = 64, MONUMENT = 70, TORCH = 71, SEEDS = 407, PRIME_ICE = 836;
 
-    enum class Part { None, Torch, Monument, TrialStart, Seed, Seelie, Court };
+    enum class Part { None, Torch, Monument, TrialStart, Seed, Seelie, Court, PrimeIce, MeltableIce };
 
     // what part of a puzzle a gadget is: a listed one, or any other gadget with
     // the same model name as one
@@ -48,6 +51,7 @@ namespace Puzzles {
         void check(uint32_t group, bool changed, bool opened, const World::World& world, const GameTables::Tables& tables,
             std::vector<Solved>& out);
         Part partOf(uint32_t gadget, const GameTables::Tables& tables);
+        void addPrimeIce(const World::Object& o, Part part);
 
         std::unordered_map<uint32_t, Part> m_parts;
         // the listed gadgets' model names in m_namesOf
@@ -61,6 +65,15 @@ namespace Puzzles {
         std::set<std::tuple<int, uint32_t, uint32_t>> m_done, m_doneBefore;
         // the moment being read and the groups it touched
         uint64_t m_ms = 0;
-        std::unordered_set<uint32_t> m_arrived, m_changed, m_opened;
+        std::unordered_set<uint32_t> m_arrived, m_changed;
+        // the chests the moment opened, by group, as they were when opened (they leave right after)
+        std::unordered_map<uint32_t, std::vector<World::Object>> m_opened;
+        // where each group's Prime Ice Construct parts were when they showed up, by config,
+        // and whether one of them is the construct or its stand
+        struct PrimeIceGroup {
+            bool construct = false;
+            std::map<uint32_t, World::Vec3> parts;
+        };
+        std::unordered_map<uint32_t, PrimeIceGroup> m_primeIce;
     };
 }

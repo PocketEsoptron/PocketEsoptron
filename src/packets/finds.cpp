@@ -510,7 +510,7 @@ namespace Finds {
     }
 
     std::set<int> AutoTypes(const Links::Known& links) {
-        std::set<int> out = { Puzzles::SEELIE, Puzzles::TRIAL, Puzzles::MONUMENT, Puzzles::TORCH, Puzzles::SEEDS,
+        std::set<int> out = { Puzzles::SEELIE, Puzzles::TRIAL, Puzzles::MONUMENT, Puzzles::TORCH, Puzzles::SEEDS, Puzzles::PRIME_ICE,
             Links::BURIED_CHEST, Links::SEALED_CHEST, Links::LIGHT_REVEALED_CHEST };
         for (auto& [gadget, type] : links)
             out.insert(type);

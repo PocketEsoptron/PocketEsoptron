@@ -163,7 +163,8 @@ TEST_CASE("The finds on every recording", "[finds]") {
     // but taken as on top (ticked by hand), then looked from the viewpoint 56252. With no map item within
     // the usual radius one is looked for further out, up to 25: three come out 0, each with another chest about as
     // near (2026-10-18_puzzles, 2026-11-21_a-s4-puzzles, 2026-11-22_play), and 65501 on 2026-11-22_play
-    // at 10.1 is ticked
+    // at 10.1 is ticked. On 2026-11-26_session-09-12 the player ticked by hand the two Prime Ice
+    // Constructs 104679 and 104680 a few seconds after opening each one's chest
     const std::map<std::string, std::vector<int32_t>> right = {
         { "2026-10-14_21-47", { 4831, 4620 } },
         { "2026-10-17_18-39", { 1305 } },
@@ -185,7 +186,14 @@ TEST_CASE("The finds on every recording", "[finds]") {
         { "2026-11-25_g-s4-live", { 0, 0, 0, 0 } },
         { "2026-11-25_g-s4-unmark", { 0, 0, 56253 } },
         { "2026-11-25_g-s5-live", { 56167, 56252 } },
+        { "2026-11-26_session-09-12", { 100856, 100857, 104679, 100909, 104680 } },
     };
+    // on CI every recording with answers must be in the release
+    if (RecordedMessages::onCI())
+        for (const auto& [name, points] : right) {
+            INFO(name);
+            CHECK(std::filesystem::exists(RecordedMessages::RECORDINGS / name / "messages.bin"));
+        }
     for (const std::filesystem::path& recording : recordings) {
         auto it = right.find(recording.filename().string());
         std::vector<int32_t> expected = it == right.end() ? std::vector<int32_t>() : it->second;
@@ -464,9 +472,9 @@ namespace {
 }
 
 TEST_CASE("The types found by themselves are the links' types, the puzzle chests and the puzzles", "[finds]") {
-    CHECK(Finds::AutoTypes({}) == std::set<int>{ 18, 64, 69, 70, 71, 75, 407, 879 });
+    CHECK(Finds::AutoTypes({}) == std::set<int>{ 18, 64, 69, 70, 71, 75, 407, 836, 879 });
     CHECK(Finds::AutoTypes({ { 70211001, 17 }, { 70211002, 17 }, { 73094157, 833 } })
-        == std::set<int>{ 17, 18, 64, 69, 70, 71, 75, 407, 833, 879 });
+        == std::set<int>{ 17, 18, 64, 69, 70, 71, 75, 407, 833, 836, 879 });
     auto pack = installedPack();
     REQUIRE(pack);
     if (!ItemCatalog::current() || !ItemCatalog::current()->game.gadgetCount())
@@ -626,4 +634,23 @@ TEST_CASE("Three rocks on the same three map items: any of them seen again makes
         read.Add(again, soon);
         CHECK(read.AllBack({ 58399, 58400, 58401 }, soon));
     }
+}
+
+TEST_CASE("Each Prime Ice Construct of one group is found at its own chest", "[finds]") {
+    auto catalog = installedPack();
+    std::filesystem::path folder = std::filesystem::path(__FILE__).parent_path() / "recordings" / "2026-11-26_session-09-12";
+    if (RecordedMessages::onCI())
+        REQUIRE(std::filesystem::exists(folder / "messages.bin"));
+    if (!std::filesystem::exists(folder / "messages.bin") || !catalog || !catalog->game.gadgetCount())
+        SKIP("no recording or no items pack with the game's tables on this PC");
+    // both constructs are in the game's group 133711012, their map items 29 apart; the player
+    // ticked 104679 after the chest 12070 and 104680 after the chest 12071
+    std::vector<std::pair<uint32_t, int32_t>> constructs;
+    for (const Finds::Found& f : play(folder / "messages.bin", catalog, Learner::Shipped()).found)
+        if (f.type == Puzzles::PRIME_ICE) {
+            CHECK(f.group == 133711012);
+            CHECK(f.candidates.empty());
+            constructs.push_back({ f.config, f.point });
+        }
+    CHECK(constructs == std::vector<std::pair<uint32_t, int32_t>>{ { 12070, 104679 }, { 12071, 104680 } });
 }
