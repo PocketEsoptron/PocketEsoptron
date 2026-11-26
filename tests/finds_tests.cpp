@@ -164,7 +164,8 @@ TEST_CASE("The finds on every recording", "[finds]") {
     // the usual radius one is looked for further out, up to 25: three come out 0, each with another chest about as
     // near (2026-10-18_puzzles, 2026-11-21_a-s4-puzzles, 2026-11-22_play), and 65501 on 2026-11-22_play
     // at 10.1 is ticked. On 2026-11-26_session-09-12 the player ticked by hand the two Prime Ice
-    // Constructs 104679 and 104680 a few seconds after opening each one's chest
+    // Constructs 104679 and 104680 a few seconds after opening each one's chest. On 2026-11-26_session-10-33
+    // the snowball course 104640 is done at its chest, far down the slope from the launcher
     const std::map<std::string, std::vector<int32_t>> right = {
         { "2026-10-14_21-47", { 4831, 4620 } },
         { "2026-10-17_18-39", { 1305 } },
@@ -187,6 +188,7 @@ TEST_CASE("The finds on every recording", "[finds]") {
         { "2026-11-25_g-s4-unmark", { 0, 0, 56253 } },
         { "2026-11-25_g-s5-live", { 56167, 56252 } },
         { "2026-11-26_session-09-12", { 100856, 100857, 104679, 100909, 104680 } },
+        { "2026-11-26_session-10-33", { 104454, 101912, 104521, 104640 } },
     };
     // on CI every recording with answers must be in the release
     if (RecordedMessages::onCI())

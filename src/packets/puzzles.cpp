@@ -20,11 +20,12 @@ namespace Puzzles {
         70900007, 70900008, 70900009, 70900039, 70900049, 70900050, 70900051, 70900052, 70900053, 70900054,
         70900055, 70900056, 70900057, 70900058, 70900102, 73174005,
     };
-    // the time trial starts (Challengestarter), on land and under water, not the events' ones
+    // the time trial starts (Challengestarter), on land and under water, not the events' ones,
+    // and the snowball launchers that start Snezhnaya's snowball courses
     static constexpr uint32_t TRIAL_STARTS[] = {
         70330334, 70330343, 70330344, 70330438, 70330439, 70330440, 70330658, 70330659, 70330660, 70330735,
         70330736, 70330737, 70330763, 70330764, 70330765, 70350082, 70350083, 70350084, 70350092, 70350093,
-        70350094, 70350357, 73003068,
+        70350094, 70350357, 73003068, 73172001, 73172047,
     };
     static constexpr uint32_t SEEDS_LIST[] = { 70290526, 70320004 };
     // the Seelies HoYoLAB has under Seelie, Electro and Warming Seelies have their own types
@@ -218,10 +219,12 @@ namespace Puzzles {
         for (auto it = members->second.begin(); it != members->second.end();) {
             const World::Object* now = world.Find(*it);
             if (!now) {
-                // gone: a Seelie's spot still counts, it flew home
+                // gone: a Seelie's spot still counts, it flew home, and a trial's start
+                // the player left far behind
                 auto first = m_first.find(*it);
-                if (first != m_first.end() && partOf(first->second.gadget, tables) == Part::Seelie) {
-                    seelies.push_back(first->second);
+                Part part = first == m_first.end() ? Part::None : partOf(first->second.gadget, tables);
+                if (part == Part::Seelie || part == Part::TrialStart) {
+                    (part == Part::Seelie ? seelies : starts).push_back(first->second);
                     ++it;
                     continue;
                 }
