@@ -195,9 +195,10 @@ TEST_CASE("The recordings link each gadget to its map item type", "[links]") {
     const Links::Known right = {
         { 70211001, 17 }, { 70211002, 17 }, { 70211101, 17 }, { 70211102, 17 },  // SceneObj_Chest_Default_Lv1, Locked_Lv1: Common Chest
         { 73174098, 17 }, { 73174099, 17 },                                       // Default_Lv1_V70, Locked_Lv1_V70: Common Chest
-        { 70211012, 44 },                                                         // Locked_Lv2: Exquisite Chest
+        { 70211012, 44 }, { 73174101, 44 },                                       // Locked_Lv2, Locked_Lv2_V70: Exquisite Chest
         { 70211022, 45 }, { 70211121, 45 },                                       // Locked_Lv4, Default_Lv4: Precious Chest
         { 70211150, 269 }, { 70211151, 269 },                                     // Default_Lv4, Locked_Lv4: Remarkable Chest
+        { 73174106, 269 },                                                        // Default_Lv4_V70: Remarkable Chest
         { 70210063, 75 }, { 70211103, 75 },                                       // Rock_Lv1, Bramble_Lv1: Sealed Chest
         { 70210105, 129 },                                                        // SearchPoint_OnWater: Wooden Mora Chest
         { 70217014, 359 }, { 70217020, 359 }, { 70330342, 359 },                  // JunkChest, SumeruCrudeChest: Stone Pile Mora Chest
@@ -217,6 +218,8 @@ TEST_CASE("The recordings link each gadget to its map item type", "[links]") {
         { 70540053, 492 }, { 70540061, 545 }, { 70540081, 620 },                  // Marcotte, Lumitoile, Embercore Flower
         { 70540055, 501 },                                                        // Romaritime Flower
         { 73176001, 854 },                                                        // Lumifluorite
+        { 70510007, 61 }, { 70520027, 211 }, { 70520028, 196 },                   // Mist Flower Corolla, Crystal Marrow, Onikabuto
+        { 70520033, 197 }, { 73176014, 851 }, { 70510015, 184 },                  // Naku Weed, Glaciafruit, Archaic Stone
     };
     // shipped without being learned here, by what the game's names say they are
     const Links::Known byHand = {

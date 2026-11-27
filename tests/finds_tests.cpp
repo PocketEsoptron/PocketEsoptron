@@ -521,7 +521,7 @@ TEST_CASE("Every chest of the game's tables gets its type by name, the shipped o
     // 7.2 has 118 such chests, a later version more
     CHECK(byName.size() >= 118);
     // named Lv4, they sit on Remarkable Chest markers
-    const std::set<uint32_t> remarkable = { 70211150, 70211151 };
+    const std::set<uint32_t> remarkable = { 70211150, 70211151, 73174106 };
     for (auto& [gadget, type] : Links::Shipped()) {
         auto named = byName.find(gadget);
         if (named == byName.end())

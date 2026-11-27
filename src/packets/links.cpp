@@ -450,6 +450,8 @@ namespace Links {
             { 70211001, 17 }, { 70211002, 17 }, { 70211101, 17 }, { 70211102, 17 },  // Common Chest
             { 73174098, 17 }, { 73174099, 17 },                                       // Snezhnaya's Common Chest
             { 70211011, 44 }, { 70211012, 44 }, { 70211111, 44 },                     // Exquisite Chest
+            { 73174101, 44 },                                                         // Snezhnaya's Exquisite Chest
+            { 73174106, 269 },                                                        // Snezhnaya's Remarkable Chest
             { 70211022, 45 }, { 70211121, 45 }, { 70211122, 45 },                     // Precious Chest
             { 70211031, 46 }, { 70211032, 46 }, { 70211131, 46 }, { 70211132, 46 },  // Luxurious Chest
             { 70211150, 269 }, { 70211151, 269 },                                     // Remarkable Chest
@@ -475,6 +477,8 @@ namespace Links {
             { 70540053, 492 }, { 70540061, 545 }, { 70540081, 620 },                  // Marcotte, Lumitoile, Embercore Flower
             { 70540055, 501 },                                                        // Romaritime Flower
             { 73176001, 854 },                                                        // Lumifluorite
+            { 70510007, 61 }, { 70520027, 211 }, { 70520028, 196 },                   // Mist Flower Corolla, Crystal Marrow, Onikabuto
+            { 70520033, 197 }, { 73176014, 851 }, { 70510015, 184 },                  // Naku Weed, Glaciafruit, Archaic Stone
         };
     }
 }
