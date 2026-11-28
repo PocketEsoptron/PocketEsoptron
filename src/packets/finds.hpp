@@ -75,7 +75,8 @@ namespace Finds {
     // drops kept, the oldest go first, and how long one may lie before it's picked up
     inline constexpr size_t KEEP_DROPS = 32;
     inline constexpr uint64_t DROP_LIES = 10 * 60 * 1000;
-    // how far a puzzle's map item may sit from one of its parts
+    // how far a puzzle's map item may sit from one of its parts, before it's looked for
+    // further out (FAR_RADIUS)
     inline constexpr double PUZZLE_RADIUS = 12;
     // the minimap's floor is wanted this long after an object whose floor isn't known came by
     inline constexpr uint64_t FLOOR_WANTED = 60 * 1000;

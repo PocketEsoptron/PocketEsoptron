@@ -256,6 +256,8 @@ namespace Finds {
 
     // The one map item of the puzzle's type clearly nearest to one of its parts,
     // the parts tried in turn, each on its floor. Not sure when no part has one.
+    // The usual radius first, then a step further out at a time while no part has one,
+    // as long as none of the parts has a done one that near
     void Finder::solved(const std::vector<Puzzles::Solved>& solved, std::vector<Found>& out) {
         for (const Puzzles::Solved& s : solved) {
             Found found;
@@ -264,42 +266,47 @@ namespace Finds {
             found.group = s.group;
             found.type = s.type;
             const std::unordered_set<int> types = { s.type };
-            for (const World::Object& part : s.at) {
-                int map = Links::MapOf(part.group);
-                Scene::MapPos at;
-                if (!part.hasPos || !map || !Scene::ToMap(part.pos, map, at))
-                    continue;
-                Floors::Of floor = floorOf(part.group, types, map, at.x, at.y,
-                    std::max(2 * PUZZLE_RADIUS, PUZZLE_RADIUS + Links::MARGIN));
-                MarkerIndex::Near near = m_index->UniqueNear(types, map, at.x, at.y, PUZZLE_RADIUS, Links::MARGIN,
-                    floor.floor, &m_taken);
-                if (!near.nearest)
-                    continue;
-                if (!found.map) {
-                    found.gadget = part.gadget;
-                    found.config = part.config;
-                    found.map = map;
-                    found.x = at.x;
-                    found.y = at.y;
+            bool done = false;
+            for (double radius = PUZZLE_RADIUS; radius <= FAR_RADIUS && !found.map && !done; radius += FAR_STEP) {
+                for (const World::Object& part : s.at) {
+                    int map = Links::MapOf(part.group);
+                    Scene::MapPos at;
+                    if (!part.hasPos || !map || !Scene::ToMap(part.pos, map, at))
+                        continue;
+                    Floors::Of floor = floorOf(part.group, types, map, at.x, at.y,
+                        std::max(2 * radius, radius + Links::MARGIN));
+                    MarkerIndex::Near near = m_index->UniqueNear(types, map, at.x, at.y, radius, Links::MARGIN,
+                        floor.floor, &m_taken);
+                    if (!near.nearest) {
+                        done = done || m_index->UniqueNear(types, map, at.x, at.y, radius, Links::MARGIN, floor.floor).nearest;
+                        continue;
+                    }
+                    if (!found.map) {
+                        found.gadget = part.gadget;
+                        found.config = part.config;
+                        found.map = map;
+                        found.x = at.x;
+                        found.y = at.y;
+                    }
+                    found.maybeNone = found.maybeNone || !floor.known;
+                    if (near.unique && !floor.known) {
+                        if (std::find(found.candidates.begin(), found.candidates.end(), near.nearest->id) == found.candidates.end())
+                            found.candidates.push_back(near.nearest->id);
+                    } else if (near.unique) {
+                        found.gadget = part.gadget;
+                        found.config = part.config;
+                        found.map = map;
+                        found.x = at.x;
+                        found.y = at.y;
+                        found.point = near.nearest->id;
+                        found.candidates.clear();
+                        found.maybeNone = false;
+                        break;
+                    }
+                    for (const ItemCatalog::Point* p : near.close)
+                        if (std::find(found.candidates.begin(), found.candidates.end(), p->id) == found.candidates.end())
+                            found.candidates.push_back(p->id);
                 }
-                found.maybeNone = found.maybeNone || !floor.known;
-                if (near.unique && !floor.known) {
-                    if (std::find(found.candidates.begin(), found.candidates.end(), near.nearest->id) == found.candidates.end())
-                        found.candidates.push_back(near.nearest->id);
-                } else if (near.unique) {
-                    found.gadget = part.gadget;
-                    found.config = part.config;
-                    found.map = map;
-                    found.x = at.x;
-                    found.y = at.y;
-                    found.point = near.nearest->id;
-                    found.candidates.clear();
-                    found.maybeNone = false;
-                    break;
-                }
-                for (const ItemCatalog::Point* p : near.close)
-                    if (std::find(found.candidates.begin(), found.candidates.end(), p->id) == found.candidates.end())
-                        found.candidates.push_back(p->id);
             }
             if (!found.map)
                 continue;

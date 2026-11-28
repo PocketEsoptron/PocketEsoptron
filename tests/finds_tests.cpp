@@ -165,14 +165,17 @@ TEST_CASE("The finds on every recording", "[finds]") {
     // near (2026-10-18_puzzles, 2026-11-21_a-s4-puzzles, 2026-11-22_play), and 65501 on 2026-11-22_play
     // at 10.1 is ticked. On 2026-11-26_session-09-12 the player ticked by hand the two Prime Ice
     // Constructs 104679 and 104680 a few seconds after opening each one's chest. On 2026-11-26_session-10-33
-    // the snowball course 104640 is done at its chest, far down the slope from the launcher
+    // the snowball course 104640 is done at its chest, far down the slope from the launcher. A solved
+    // puzzle's map item is looked for further out the same way: the whole Elemental Monument puzzle 29006
+    // on 2026-10-19_puzzles, 12.5 from the nearest monument, and the Prime Ice Construct 104665 on
+    // 2026-11-26_session-11-46, 12.6 from its chest, ticked by hand a few seconds after it was opened.
     const std::map<std::string, std::vector<int32_t>> right = {
         { "2026-10-14_21-47", { 4831, 4620 } },
         { "2026-10-17_18-39", { 1305 } },
         { "2026-10-18_pickups2-check", { 53912, 29159, 30299, 0, 0 } },
         { "2026-10-18_puzzles", { 29061, 29109, 29065, 29064, 29111, 29009, 29010, 29008, 31126, 33000, 30581, 31326,
                                   29126, 0, 36953, 42155 } },
-        { "2026-10-19_puzzles", { 2828, 2829, 945, 2795, 2816, 4739, 29189, 32803, 29190, 29342, 81509, 29142 } },
+        { "2026-10-19_puzzles", { 2828, 2829, 945, 2795, 2816, 4739, 29189, 32803, 29190, 29342, 81509, 29006, 29142 } },
         { "2026-10-19_puzzles-live", { 72367 } },
         { "2026-10-19_puzzles-live-2", { 72279, 73946 } },
         { "2026-10-19_stonepile", { 32859 } },
@@ -189,6 +192,9 @@ TEST_CASE("The finds on every recording", "[finds]") {
         { "2026-11-25_g-s5-live", { 56167, 56252 } },
         { "2026-11-26_session-09-12", { 100856, 100857, 104679, 100909, 104680 } },
         { "2026-11-26_session-10-33", { 104454, 101912, 104521, 104640 } },
+        { "2026-11-26_session-11-06", { 104669, 100858, 100855, 104453, 100813, 101890, 100814, 100815, 104449 } },
+        { "2026-11-26_session-11-46", { 104665 } },
+        { "2026-11-30_session-19-49", { 54976, 53911 } },
     };
     // on CI every recording with answers must be in the release
     if (RecordedMessages::onCI())
