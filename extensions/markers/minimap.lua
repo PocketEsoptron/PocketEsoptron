@@ -8,6 +8,7 @@ local map = require("map")
 local finds = require("finds")
 
 local minimap = {}
+local routeClip = {}
 
 -- badge width at 100%, part of the minimap's radius
 local MARKER = 0.16
@@ -25,6 +26,10 @@ function minimap.draw(player)
     local inside = player.radius - half
     local rules = selection.rules(player.mapId, player.lng, player.lat, player.groupId, player.floorId,
         GetSetting("hideCollectedMinimap"))
+    routeClip.cx, routeClip.cy = player.centerX, player.centerY
+    local width = math.max(2, map.ROUTE_WIDTH * 0.5 * GetSetting("minimapScale") / 100)
+    routeClip.radius = player.radius - width / 2
+    map.drawRoutes(player, routeClip, width)
     local upp = player.unitsPerPixel
     local reach = inside * upp
     local cell = catalog.CELL

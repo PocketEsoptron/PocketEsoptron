@@ -219,6 +219,7 @@ namespace LuaFunctions {
 		global("GetScreenPicture", Permission::DisplayRead, GetScreenPicture);
 		global("CompareImages", None, CompareImages);
 		global("GetItems", MapInfo, GetItems);
+		global("GetRoutes", MapInfo, GetRoutes);
 		global("GetItemTypes", MapInfo, GetItemTypes);
 		global("GetItemPositions", MapInfo, GetItemPositions);
 		global("GetItemRegions", MapInfo, GetItemRegions);
@@ -2756,6 +2757,36 @@ namespace LuaFunctions {
 			}
 			return result;
 		}
+		sol::object routes(const ItemCatalog::Catalog* catalog, sol::state_view lua) {
+			if (!catalog) return sol::lua_nil;
+			sol::table result = lua.create_table((int)catalog->routes.size(), 0);
+
+			int i = 1;
+			for (const auto& route : catalog->routes) {
+				sol::table points = lua.create_table((int)route.points.size(), 0);
+
+				int j = 1;
+				for (const auto& point : route.points) {
+					points[j++] = lua.create_table_with(
+						"x", point.x,
+						"y", point.y,
+						"markerId", point.markerId,
+						"id", point.id
+					);
+				}
+
+				result[i++] = lua.create_table_with(
+					"map", route.mapId,
+					"x", route.startingX,
+					"y", route.startingY,
+					"group", route.groupId,
+					"floor", route.floorId,
+					"points", points
+				);
+			}
+
+			return result;
+		}
 	}
 
 	// { version, state, reason, percent, built, checking }: version is 0 while
@@ -2763,6 +2794,10 @@ namespace LuaFunctions {
 	// download goes, for an extension's own "waiting" text
 	sol::table GetItems(sol::this_state state) {
 		return Items::table(Items::frameCatalog ? Items::frameCatalog->version : 0, ItemFiles::GetStatus(), state);
+	}
+
+	sol::object GetRoutes(sol::this_state state) {
+		return Items::routes(Items::frameCatalog.get(), state);
 	}
 
 	// the menu's "Check for new map items", only from the function of a button

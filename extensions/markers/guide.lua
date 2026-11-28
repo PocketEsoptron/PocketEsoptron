@@ -7,6 +7,9 @@ local collected = require("collected")
 
 local guide = {}
 
+local shown_routes = {}
+guide.shown_routes = shown_routes
+
 -- the open one: { stack = { points }, at, point, map }, nil when closed
 guide.open = nil
 local commentAt = 1
@@ -56,9 +59,13 @@ local function px(n) return n * k end
 
 local theme
 
-local function button(x0, y0, x1, y1, label, size)
+local GREEN, GREEN_HOVER = 0x3F9E5AFF, 0x52B96FFF
+
+local function button(x0, y0, x1, y1, label, size, active)
     local clicked, hovered = ClickArea(x0, y0, x1, y1)
-    DrawRect(x0, y0, x1, y1, hovered and theme.picked or theme.button, { rounding = (y1 - y0) / 2 })
+    local fill = hovered and theme.picked or theme.button
+    if active then fill = hovered and GREEN_HOVER or GREEN end
+    DrawRect(x0, y0, x1, y1, fill, { rounding = (y1 - y0) / 2 })
     local w, h = TextSize(label, size)
     DrawText(label, (x0 + x1 - w) / 2, (y0 + y1 - h) / 2, size, theme.text)
     return clicked
@@ -104,6 +111,14 @@ local function drawBig(view, right, wasBigPicture)
     if ClickArea(view.left, view.top, right, view.bottom) and wasBigPicture then bigPicture = nil end
 end
 
+local function toggleRoutes(kind, routes)
+    if shown_routes[kind] then
+        shown_routes[kind] = nil
+    else
+        shown_routes[kind] = routes
+    end
+end
+
 -- top to bottom, gives back how tall it is; with draw off it only measures,
 -- so the pictures can be made smaller when it doesn't fit
 local function layout(info, x0, y0, width, maxPicture, draw)
@@ -115,9 +130,24 @@ local function layout(info, x0, y0, width, maxPicture, draw)
 
     local kind = catalog.typeOf[point.type]
     local nameHeight = textBlock(kind and kind.name or "Marker", x, y, big, theme.text, inner - px(40), draw)
-    if draw and button(x + inner - px(30), y - px(2), x + inner, y + px(28), "X", text) then
-        guide.close()
-        return 0
+	if draw then
+        if button(x + inner - px(30), y - px(2), x + inner, y + px(28), "X", text) then
+            guide.close()
+            return 0
+        end
+
+        local routes = {}
+        for _, route in ipairs(catalog.routes or {}) do
+            if route.category == point.type then routes[#routes + 1] = route end
+        end 
+
+        if #routes > 0 then
+            local on = shown_routes[point.type] ~= nil
+            local label = "Routes (" .. #routes .. ")"
+            if button(x + inner - px(100), y - px(2), x + inner - px(36), y + px(28), label, text, on) then
+                toggleRoutes(point.type, routes)
+            end
+        end
     end
     y = y + math.max(nameHeight, px(28)) + px(10)
 

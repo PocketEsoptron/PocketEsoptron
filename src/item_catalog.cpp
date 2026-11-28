@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <iostream>
 #include <mutex>
 #include <nlohmann/json.hpp>
 
@@ -90,6 +91,7 @@ namespace ItemCatalog {
 		auto stopped = [&]() { return stop && stop->stopped(); };
 		auto catalog = std::make_shared<Catalog>();
 		json tree = json(json::value_t::discarded), areas = tree;
+		json routeData = json(json::value_t::discarded);
 		std::vector<std::pair<uint16_t, std::string_view>> positions, icons;
 		// the pack is sorted by name, but the order of the reads below doesn't lean on it
 		bool intact = ItemFiles::readPack(raw, [&](const std::string& name, std::string_view data) {
@@ -98,11 +100,30 @@ namespace ItemCatalog {
 			else if (name == "areas.json") areas = json::parse(data, nullptr, false);
 			else if (typeOf(name, "positions/", ".json", type)) positions.push_back({ type, data });
 			else if (typeOf(name, "icons/", ".png", type)) icons.push_back({ type, data });
+			else if (name == "routes.json") routeData = json::parse(data, nullptr, false);
 			else if (name.compare(0, GameTables::FOLDER.size(), GameTables::FOLDER) == 0) catalog->game.read(name, data);
 			return !stopped();
 		});
 		// no positions at all is a broken pack, not a week without points
 		if (!intact || !tree.is_array() || !areas.is_array() || positions.empty()) return nullptr;
+		std::unordered_map<int64_t, const Point*> fromAppsample;
+		fromAppsample.reserve(catalog->all.size());
+
+		if (routeData.is_object()) {
+			auto data = routeData.find("data");
+			if (data != routeData.end() && data->is_object()) {
+				auto markers = data->find("markers");
+				if (markers != data->end() && markers->is_array()) {
+					catalog->routes.reserve(markers->size());
+					for (const json& from : *markers) {
+						Route route;
+						if (catalog->readRoutes(from, route))
+							catalog->routes.push_back(std::move(route));
+					}
+				}
+			}
+		}
+
 		std::sort(positions.begin(), positions.end());
 		std::sort(icons.begin(), icons.end());
 
@@ -130,6 +151,7 @@ namespace ItemCatalog {
 			catalog->slots.push_back(slot);
 		}
 		catalog->all.shrink_to_fit();
+		size_t withPair = std::count_if(catalog->all.begin(), catalog->all.end(), [](const Point& p) { return p.appsample != 0; });
 
 		// copied out of the pack, so the pack can go once this is loaded
 		size_t iconBytes = 0;
@@ -175,6 +197,8 @@ namespace ItemCatalog {
 			if (!number(from, "l_x", region.left) || !number(from, "l_y", region.top) || !number(from, "r_x", region.right) || !number(from, "r_y", region.bottom)) continue;
 			catalog->regions.push_back(std::move(region));
 		}
+
+		catalog->resolveRoutes();
 		return catalog;
 	}
 
@@ -204,6 +228,81 @@ namespace ItemCatalog {
 		const Slot* slot = slotOf(type);
 		if (!slot || slot->iconSize == 0) return {};
 		return std::string_view(icons).substr(slot->iconAt, slot->iconSize);
+	}
+
+	void Catalog::resolveRoutes() {
+		std::unordered_map<int64_t, int64_t> pairs; 
+		for (const Point& pt : all) {
+			if (pt.appsample) pairs[pt.appsample] = pt.id;
+		}
+
+		size_t total = 0, matched = 0;
+		for (Route& route : routes) {
+			for (RoutePoint& rp : route.points) {
+				total++;
+				if (rp.markerId.empty()) continue;
+				int64_t appsampleId = 0;
+				try { appsampleId = std::stoll(rp.markerId); }
+				catch (...) { continue; }
+				auto pair = pairs.find(appsampleId);
+				if (pair == pairs.end()) continue;
+				const Point* hoyolab = point(pair->second);
+				if (!hoyolab) continue;
+				rp.markerId = std::to_string(hoyolab->id);
+				rp.id = hoyolab->type;
+				rp.x = hoyolab->x;
+				rp.y = hoyolab->y;
+				matched++;
+			}
+		}
+		std::cout << "[items] " << all.size() << " points, " << pairs.size() << " with an appsample pair; "
+			<< routes.size() << " routes, " << matched << " of " << total << " route points matched" << std::endl;
+	}
+	bool Catalog::readRoutes(const json& from, Route& route) {
+		auto type = from.find("type");
+		if (type == from.end() || !type->is_string() || type->get<std::string>() != "route")
+			return false;
+
+		if (!integer(from, "mapId", route.mapId, 1))
+			return false;
+
+		auto position = from.find("position");
+		if (position == from.end()
+			|| !number(*position, "x", route.startingX)
+			|| !number(*position, "y", route.startingY))
+			return false;
+
+		auto layer = from.find("layer");
+		if (layer != from.end() && layer->is_object()) {
+			integer(*layer, "groupId", route.groupId);
+			integer(*layer, "floorId", route.floorId);
+		}
+
+		const json* pointsNode = nullptr;
+		auto props = from.find("props");
+		if (props != from.end() && props->is_object()) {
+			auto p = props->find("points");
+			if (p != props->end() && p->is_array()) pointsNode = &*p;
+		}
+		if (!pointsNode) {
+			auto direct = from.find("points");
+			if (direct != from.end() && direct->is_array()) pointsNode = &*direct;
+		}
+		if (!pointsNode) return true;
+
+		route.points.reserve(pointsNode->size());
+		for (const json& fromPoint : *pointsNode) {
+			RoutePoint point;
+			if (!number(fromPoint, "x", point.x) || !number(fromPoint, "y", point.y))
+				continue;
+			auto markerId = fromPoint.find("markerId");
+			if (markerId != fromPoint.end()) {
+				if (markerId->is_string()) point.markerId = markerId->get<std::string>();
+				else if (markerId->is_number_integer()) point.markerId = std::to_string(markerId->get<int64_t>());
+			}
+			route.points.push_back(std::move(point));
+		}
+		return true;
 	}
 
 	void publish(std::shared_ptr<Catalog> catalog) {

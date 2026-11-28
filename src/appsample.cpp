@@ -294,7 +294,7 @@ namespace Appsample {
             }
             if ((int)xs.size() < MIN_NEIGHBOURS) continue;
             shift = { median(xs), median(ys) };
-        }
+        }       
     }
 
     Result pair(const std::vector<Ours>& hoyolab, const std::vector<Point>& appsample) {

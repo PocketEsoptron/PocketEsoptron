@@ -1036,8 +1036,8 @@ namespace Marks {
         found.erase(std::remove_if(found.begin(), found.end(), [&](const Backup& each) { return each.site != site || each.account != hash; }),
             found.end());
         return found;
-    }
-
+    } 
+     
     void SetForTests(LoginFor login, Sender send, const std::filesystem::path& folder) {
         std::lock_guard<std::mutex> lock(mutex);
         loginFor = login;

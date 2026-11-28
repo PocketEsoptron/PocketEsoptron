@@ -8,6 +8,8 @@
 #include <vector>
 #include "game_tables.hpp"
 #include "net_stop.hpp"
+#include <nlohmann/json.hpp>
+
 
 // The item files (item_files.hpp says what's in the pack) loaded once into
 // plain structs, straight from the pack in memory, so nothing reads JSON again
@@ -63,12 +65,29 @@ namespace ItemCatalog {
 		const Point& operator[](size_t i) const { return first[i]; }
 	};
 
+	struct RoutePoint {
+		double x = 0, y = 0;
+		std::string markerId;
+		int id = 0; 
+	};
+
+	struct Route {
+		int mapId = 0;
+		double startingX = 0, startingY = 0;
+		int32_t groupId = 0;
+		int32_t floorId = 0;
+		std::vector<RoutePoint> points;
+	};
+
+	
+
 	class Catalog {
 	public:
 		uint64_t version = 0;           // set by publish, 1 for the first one
 		std::string sha256, built;      // of the pack it came from, set by ItemFiles::open
 		std::vector<TypeGroup> groups;  // HoYoLAB's tree order, groups and types once each
 		std::vector<Region> regions;    // every map's, once each
+		std::vector<Route> routes;		// the routes
 		GameTables::Tables game;        // empty tables for a pack without game/
 
 		// empty for a type it doesn't know
@@ -89,6 +108,7 @@ namespace ItemCatalog {
 		// positions files left out because they aren't a JSON list
 		size_t skippedFiles() const { return brokenFiles; }
 
+		bool readRoutes(const nlohmann::json& from, Route& route);
 	private:
 		friend std::shared_ptr<Catalog> load(const std::string& raw, const Net::Stopper* stop);
 		struct Slot {
@@ -104,6 +124,7 @@ namespace ItemCatalog {
 		std::map<std::string, size_t> skippedBy;
 		size_t brokenFiles = 0;
 		const Slot* slotOf(int type) const;
+		void resolveRoutes();
 	};
 
 	// Reads a raw format 2 pack (as ItemFiles::pack makes it). nullptr when

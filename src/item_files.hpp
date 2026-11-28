@@ -184,6 +184,8 @@ namespace ItemFiles {
     extern std::string nameGrowingItems(const std::string& trimmed, const std::string& materials,
         const std::string& gathers, const std::vector<std::string>& textMaps);
 
+    extern bool pullRoutes(const std::filesystem::path& folder);
+
     // --make-items <folder> [--allow-drop]: downloads everything into
     // folder/items, checks it, then writes the pack and items.json to
     // folder/out, and folder/game-kept.txt when a game table or the text maps
