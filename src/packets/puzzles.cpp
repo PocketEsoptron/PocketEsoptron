@@ -41,18 +41,42 @@ namespace Puzzles {
     // the ice in front of a Prime Ice Construct's chest (MeltableIce), whose model other
     // ice puzzles use too, so it only counts in a group that has a construct
     static constexpr uint32_t MELTABLE_ICE[] = { 73174027, 73174028 };
+    // the snowland fae (JackFrost) that puzzles lead or chase, also around plain chests
+    static constexpr uint32_t SNOW_FAE[] = { 73094008 };
+    // Fontaine's energy transfer device operator, the lamps with a pneuma and an ousia
+    // side (OPLamp), and the Jadewater Fruit (HitBubble)
+    static constexpr uint32_t ENERGY_OPERATORS[] = { 70320089 };
+    static constexpr uint32_t ARKHE_LAMPS[] = { 70330523 };
+    static constexpr uint32_t JADEWATER_FRUITS[] = { 70220152 };
+
+    // puzzles whose last step gives a chest of their group: the part that says which puzzle it is,
+    // the types its map item can have, and what shows it was solved: its chest unlocked, or the part
+    // changed its state
+    struct ChestPuzzle {
+        Part part;
+        std::vector<int> types;
+        bool unlocks;
+    };
+    static const std::vector<ChestPuzzle> CHEST_PUZZLES = {
+        { Part::SnowFae, { PRIME_ICE, MINI_PUZZLE }, true },
+        { Part::EnergyOperator, { ENERGY_TERMINAL }, false },
+        { Part::ArkheLamp, { PNEUMOUSIA }, false },
+        { Part::JadewaterFruit, { JADEWATER_FRUIT }, false },
+    };
+
     // how far a Prime Ice Construct's chest may sit from one of its parts
     static constexpr float PRIME_ICE_REACH = 15;
 
-    // states: a locked chest, a lit torch or monument (201 to 299), a won trial,
+    // states: a locked chest, one that just unlocked, a lit torch or monument (201 to 299), a won trial,
     // a Seelie home at its court
-    static constexpr uint32_t LOCKED = 101, LIT = 201, WON = 202, ARRIVED = 203;
+    static constexpr uint32_t LOCKED = 101, UNLOCKED = 0, LIT = 201, WON = 202, ARRIVED = 203;
     // a long trip leaves a lot behind
     static constexpr size_t MAX_GROUPS = 20000;
     static constexpr size_t MAX_OBJECTS = 50000;
     static constexpr size_t MAX_DONE = 50000;
     static constexpr size_t MAX_PARTS = 64;
     static constexpr size_t MAX_PRIME_ICE = 2000;
+    static constexpr size_t MAX_CHEST_PUZZLES = 2000;
 
     template <size_t N>
     static bool isAny(uint32_t gadget, const uint32_t (&list)[N]) {
@@ -68,6 +92,10 @@ namespace Puzzles {
         if (isAny(gadget, COURTS)) return Part::Court;
         if (isAny(gadget, PRIME_ICE_PARTS)) return Part::PrimeIce;
         if (isAny(gadget, MELTABLE_ICE)) return Part::MeltableIce;
+        if (isAny(gadget, SNOW_FAE)) return Part::SnowFae;
+        if (isAny(gadget, ENERGY_OPERATORS)) return Part::EnergyOperator;
+        if (isAny(gadget, ARKHE_LAMPS)) return Part::ArkheLamp;
+        if (isAny(gadget, JADEWATER_FRUITS)) return Part::JadewaterFruit;
         return Part::None;
     }
 
@@ -89,7 +117,17 @@ namespace Puzzles {
         add(COURTS, Part::Court);
         add(PRIME_ICE_PARTS, Part::PrimeIce);
         add(MELTABLE_ICE, Part::MeltableIce);
+        add(SNOW_FAE, Part::SnowFae);
+        add(ENERGY_OPERATORS, Part::EnergyOperator);
+        add(ARKHE_LAMPS, Part::ArkheLamp);
+        add(JADEWATER_FRUITS, Part::JadewaterFruit);
         return out;
+    }
+
+    // a chest of a model that comes locked
+    static bool canBeLocked(uint32_t gadget, const GameTables::Tables& tables) {
+        GameTables::Gadget g;
+        return tables.gadget(gadget, g) && std::string(g.name).find("Chest_Locked_") != std::string::npos;
     }
 
     static Part byName(uint32_t gadget, const GameTables::Tables& tables, const std::unordered_map<std::string, Part>& names) {
@@ -144,8 +182,15 @@ namespace Puzzles {
             if (partOf(o.gadget, tables) != Part::None)
                 m_arrived.insert(o.group);
             addPrimeIce(o, partOf(o.gadget, tables));
+            addChestPuzzle(o, partOf(o.gadget, tables), false);
             break;
         case World::What::StateChanged:
+            addChestPuzzle(o, partOf(o.gadget, tables), true);
+            if (o.group && o.hasState && o.state == UNLOCKED && canBeLocked(o.gadget, tables)) {
+                if (m_unlocked.size() >= MAX_DONE)
+                    m_unlocked.clear();
+                m_unlocked.insert({ o.group, o.config });
+            }
             if (m_groups.count(o.group))
                 m_changed.insert(o.group);
             break;
@@ -191,6 +236,18 @@ namespace Puzzles {
         group.construct = group.construct || part == Part::PrimeIce;
         if (o.hasPos && (group.parts.count(o.config) || group.parts.size() < MAX_PARTS))
             group.parts[o.config] = o.pos;
+    }
+
+    // Kept over scene changes too, the parts can leave before the chest is opened
+    void Tracker::addChestPuzzle(const World::Object& o, Part part, bool changed) {
+        bool known = std::any_of(CHEST_PUZZLES.begin(), CHEST_PUZZLES.end(),
+            [&](const ChestPuzzle& p) { return p.part == part; });
+        if (!known || !o.group)
+            return;
+        if (!m_chestPuzzles.count(o.group) && m_chestPuzzles.size() >= MAX_CHEST_PUZZLES)
+            m_chestPuzzles.clear();
+        bool& hasChanged = m_chestPuzzles[o.group][part];
+        hasChanged = hasChanged || changed;
     }
 
     void Tracker::finish(const World::World& world, const GameTables::Tables& tables, std::vector<Solved>& out) {
@@ -252,7 +309,7 @@ namespace Puzzles {
             ++it;
         }
 
-        auto add = [&](int type, uint32_t config, std::vector<World::Object> at) {
+        auto add = [&](int type, uint32_t config, std::vector<World::Object> at, std::vector<int> orTypes = {}) {
             std::tuple<int, uint32_t, uint32_t> key{ type, group, config };
             if (m_done.size() + m_doneBefore.size() >= MAX_DONE) {
                 m_done.clear();
@@ -265,7 +322,7 @@ namespace Puzzles {
             }
             if (m_doneBefore.count(key) || !m_done.insert(key).second)
                 return;
-            out.push_back({ type, m_ms, group, std::move(at) });
+            out.push_back({ type, m_ms, group, std::move(orTypes), std::move(at) });
         };
         auto lit = [](const World::Object& o) { return o.hasState && o.state >= LIT && o.state < 300; };
 
@@ -292,6 +349,7 @@ namespace Puzzles {
             add(SEELIE, 0, seelies);
         // a chest opened next to a Prime Ice Construct's parts, its map item is at the chest
         auto chests = m_opened.find(group);
+        std::unordered_set<uint32_t> primeIceChests;
         auto primeIce = m_primeIce.find(group);
         if (chests != m_opened.end() && primeIce != m_primeIce.end() && primeIce->second.construct)
             for (const World::Object& chest : chests->second) {
@@ -299,8 +357,32 @@ namespace Puzzles {
                     float dx = part.second.x - chest.pos.x, dz = part.second.z - chest.pos.z;
                     return dx * dx + dz * dz <= PRIME_ICE_REACH * PRIME_ICE_REACH;
                 });
-                if (near)
+                if (near) {
+                    primeIceChests.insert(chest.config);
                     add(PRIME_ICE, chest.config, { chest });
+                }
+            }
+        // a chest of a chest puzzle's group, the map item is near it. A group with parts
+        // of another puzzle is that one's.
+        auto kinds = m_chestPuzzles.find(group);
+        bool isOther = !torches.empty() || !monuments.empty() || !starts.empty() || !seeds.empty() || !seelies.empty();
+        if (chests != m_opened.end() && kinds != m_chestPuzzles.end() && !isOther)
+            for (const World::Object& chest : chests->second) {
+                if (primeIceChests.count(chest.config))
+                    continue;
+                bool unlocked = m_unlocked.count({ group, chest.config }) > 0;
+                std::vector<int> types;
+                bool unlocks = false;
+                for (const ChestPuzzle& kind : CHEST_PUZZLES) {
+                    auto part = kinds->second.find(kind.part);
+                    if (part == kinds->second.end() || !(kind.unlocks ? unlocked : part->second))
+                        continue;
+                    types.insert(types.end(), kind.types.begin(), kind.types.end());
+                    unlocks = unlocks || kind.unlocks;
+                }
+                // once for each chest it unlocks, else once for the group
+                if (!types.empty())
+                    add(types.front(), unlocks ? chest.config : 0, { chest }, { types.begin() + 1, types.end() });
             }
     }
 }

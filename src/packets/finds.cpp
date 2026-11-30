@@ -265,7 +265,8 @@ namespace Finds {
             found.ms = s.ms;
             found.group = s.group;
             found.type = s.type;
-            const std::unordered_set<int> types = { s.type };
+            std::unordered_set<int> types = { s.type };
+            types.insert(s.orTypes.begin(), s.orTypes.end());
             bool done = false;
             for (double radius = PUZZLE_RADIUS; radius <= FAR_RADIUS && !found.map && !done; radius += FAR_STEP) {
                 for (const World::Object& part : s.at) {
@@ -287,6 +288,7 @@ namespace Finds {
                         found.map = map;
                         found.x = at.x;
                         found.y = at.y;
+                        found.type = near.nearest->type;
                     }
                     found.maybeNone = found.maybeNone || !floor.known;
                     if (near.unique && !floor.known) {
@@ -299,6 +301,7 @@ namespace Finds {
                         found.x = at.x;
                         found.y = at.y;
                         found.point = near.nearest->id;
+                        found.type = near.nearest->type;
                         found.candidates.clear();
                         found.maybeNone = false;
                         break;
@@ -518,6 +521,7 @@ namespace Finds {
 
     std::set<int> AutoTypes(const Links::Known& links) {
         std::set<int> out = { Puzzles::SEELIE, Puzzles::TRIAL, Puzzles::MONUMENT, Puzzles::TORCH, Puzzles::SEEDS, Puzzles::PRIME_ICE,
+            Puzzles::PNEUMOUSIA, Puzzles::ENERGY_TERMINAL, Puzzles::JADEWATER_FRUIT,
             Links::BURIED_CHEST, Links::SEALED_CHEST, Links::LIGHT_REVEALED_CHEST };
         for (auto& [gadget, type] : links)
             out.insert(type);

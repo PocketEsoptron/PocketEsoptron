@@ -169,6 +169,13 @@ TEST_CASE("The finds on every recording", "[finds]") {
     // puzzle's map item is looked for further out the same way: the whole Elemental Monument puzzle 29006
     // on 2026-10-19_puzzles, 12.5 from the nearest monument, and the Prime Ice Construct 104665 on
     // 2026-11-26_session-11-46, 12.6 from its chest, ticked by hand a few seconds after it was opened.
+    // On 2026-11-26_session-11-06 and 2026-11-30_session-19-49 every find was ticked on the map right after
+    // it was done, the puzzles by hand: the Prime Ice Construct 104669, the Mini Puzzle 104706 and the Prime
+    // Ice Construct 104668 with the snowland fae, then in Fontaine the Jadewater Fruit 54102, the Energy
+    // Transfer Terminals 54196 and 54197 and the Pneumousia Mechanism 54191. The chest 339001 opened on
+    // session-10-33 is a Common Chest in a group with fae that was never locked, so it isn't 104706.
+    // On 2026-12-01_session-10-05 every find was ticked on the map right after it was done, the Jadewater
+    // Fruit 54094 by hand
     const std::map<std::string, std::vector<int32_t>> right = {
         { "2026-10-14_21-47", { 4831, 4620 } },
         { "2026-10-17_18-39", { 1305 } },
@@ -192,9 +199,10 @@ TEST_CASE("The finds on every recording", "[finds]") {
         { "2026-11-25_g-s5-live", { 56167, 56252 } },
         { "2026-11-26_session-09-12", { 100856, 100857, 104679, 100909, 104680 } },
         { "2026-11-26_session-10-33", { 104454, 101912, 104521, 104640 } },
-        { "2026-11-26_session-11-06", { 104669, 100858, 100855, 104453, 100813, 101890, 100814, 100815, 104449 } },
+        { "2026-11-26_session-11-06", { 104669, 100858, 100855, 104453, 104706, 100813, 101890, 104668, 100814, 100815, 104449 } },
         { "2026-11-26_session-11-46", { 104665 } },
-        { "2026-11-30_session-19-49", { 54976, 53911 } },
+        { "2026-11-30_session-19-49", { 54102, 54196, 54976, 54191, 54197, 53911 } },
+        { "2026-12-01_session-10-05", { 54022, 106943, 100774, 100773, 101831, 104672, 104639, 54149, 54094 } },
     };
     // on CI every recording with answers must be in the release
     if (RecordedMessages::onCI())
@@ -480,9 +488,9 @@ namespace {
 }
 
 TEST_CASE("The types found by themselves are the links' types, the puzzle chests and the puzzles", "[finds]") {
-    CHECK(Finds::AutoTypes({}) == std::set<int>{ 18, 64, 69, 70, 71, 75, 407, 836, 879 });
+    CHECK(Finds::AutoTypes({}) == std::set<int>{ 18, 64, 69, 70, 71, 75, 407, 499, 542, 544, 836, 879 });
     CHECK(Finds::AutoTypes({ { 70211001, 17 }, { 70211002, 17 }, { 73094157, 833 } })
-        == std::set<int>{ 17, 18, 64, 69, 70, 71, 75, 407, 833, 836, 879 });
+        == std::set<int>{ 17, 18, 64, 69, 70, 71, 75, 407, 499, 542, 544, 833, 836, 879 });
     auto pack = installedPack();
     REQUIRE(pack);
     if (!ItemCatalog::current() || !ItemCatalog::current()->game.gadgetCount())

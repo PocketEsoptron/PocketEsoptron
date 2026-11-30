@@ -196,7 +196,8 @@ namespace Finds {
     // gathers by their items' names
     extern Links::Known KnownLinks(const ItemCatalog::Catalog* catalog);
     // the map item types found by themselves: the ones the links' gadgets are,
-    // the puzzle chests a chest can sit on, and the puzzles
+    // the puzzle chests a chest can sit on, and the puzzles. Mini Puzzles are left out,
+    // only a few kinds of them are found
     extern std::set<int> AutoTypes(const Links::Known& links);
     // the votes of the learned file into links; a file that doesn't read is kept aside as
     // .broken, false when it couldn't be

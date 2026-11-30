@@ -12,17 +12,20 @@
 namespace GameTables { class Tables; }
 
 // Puzzles the player solves while the overlay listens: torch puzzles, elemental
-// monuments, Tri-Yana Seeds, time trials, Seelies and Prime Ice Constructs. All
-// parts of one puzzle share a group and the game sends each change of their
-// state, so the group says when the puzzle is done. A Prime Ice Construct is done
-// when a chest next to its parts is opened. One that comes in done already is left
-// alone.
+// monuments, Tri-Yana Seeds, time trials, Seelies, Prime Ice Constructs and the
+// puzzles that end with their chest (CHEST_PUZZLES in puzzles.cpp). All parts of
+// one puzzle share a group and the game sends each change of their state, so the
+// group says when the puzzle is done. A Prime Ice Construct is done when a chest
+// next to its parts is opened, or one unlocked by leading its snowland fae. One
+// that comes in done already is left alone.
 
 namespace Puzzles {
     // HoYoLAB's types
-    inline constexpr int SEELIE = 18, TRIAL = 64, MONUMENT = 70, TORCH = 71, SEEDS = 407, PRIME_ICE = 836;
+    inline constexpr int SEELIE = 18, TRIAL = 64, MONUMENT = 70, TORCH = 71, SEEDS = 407, PRIME_ICE = 836,
+        MINI_PUZZLE = 77, PNEUMOUSIA = 499, ENERGY_TERMINAL = 542, JADEWATER_FRUIT = 544;
 
-    enum class Part { None, Torch, Monument, TrialStart, Seed, Seelie, Court, PrimeIce, MeltableIce };
+    enum class Part { None, Torch, Monument, TrialStart, Seed, Seelie, Court, PrimeIce, MeltableIce,
+        SnowFae, EnergyOperator, ArkheLamp, JadewaterFruit };
 
     // what part of a puzzle a gadget is: a listed one, or any other gadget with
     // the same model name as one
@@ -32,6 +35,8 @@ namespace Puzzles {
         int type = 0;
         uint64_t ms = 0;
         uint32_t group = 0;
+        // more types its map item may be of, HoYoLAB files some puzzles under two
+        std::vector<int> orTypes;
         // the parts its map item can sit at, where they were first seen
         std::vector<World::Object> at;
     };
@@ -52,6 +57,7 @@ namespace Puzzles {
             std::vector<Solved>& out);
         Part partOf(uint32_t gadget, const GameTables::Tables& tables);
         void addPrimeIce(const World::Object& o, Part part);
+        void addChestPuzzle(const World::Object& o, Part part, bool changed);
 
         std::unordered_map<uint32_t, Part> m_parts;
         // the listed gadgets' model names in m_namesOf
@@ -75,5 +81,9 @@ namespace Puzzles {
             std::map<uint32_t, World::Vec3> parts;
         };
         std::unordered_map<uint32_t, PrimeIceGroup> m_primeIce;
+        // the CHEST_PUZZLES parts of each group, and whether one of them changed its state
+        std::unordered_map<uint32_t, std::map<Part, bool>> m_chestPuzzles;
+        // the chests the game unlocked (group, config)
+        std::set<std::pair<uint32_t, uint32_t>> m_unlocked;
     };
 }
