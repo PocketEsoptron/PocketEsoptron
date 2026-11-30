@@ -33,9 +33,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download test-recordings-1 --pattern test-recordings.zip --dir $env:RUNNER_TEMP
+          gh release download test-recordings-1 --pattern test-recordings-2.zip --dir $env:RUNNER_TEMP
           Write-Output "downloaded"
-          Expand-Archive "$env:RUNNER_TEMP\test-recordings.zip" -DestinationPath tests\recordings
+          Expand-Archive "$env:RUNNER_TEMP\test-recordings-2.zip" -DestinationPath tests\recordings
           Write-Output "unpacked: $((Get-ChildItem tests\recordings -Directory).Count) recordings"
 
       - name: Run the tests
