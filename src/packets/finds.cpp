@@ -43,6 +43,7 @@ namespace Finds {
         }
         m_types = m_catalog ? Links::TypesOf(*m_catalog) : Links::Types();
         m_regrowsByName = m_catalog ? Links::RegrowsByName(*m_catalog) : std::map<std::string, int>();
+        m_kinds = m_catalog ? Enemies::Kinds(*m_catalog) : Enemies::Kinds();
         m_waiting.clear();
         m_puzzles = Puzzles::Tracker();
     }
@@ -123,6 +124,14 @@ namespace Finds {
         case World::What::GotItem:
             got(event, world, out);
             break;
+        case World::What::MonsterLeft:
+            if (event.reason == DONE_REASON)
+                killed(event, world, out);
+            break;
+        case World::What::MonsterAppeared:
+            if (event.monster.hasPos && !world.IsGuest() && !m_foundMonsters.count({ event.monster.group, event.monster.config }))
+                wantFloor(m_kinds.TypeOf(event.monster), event.monster.group, event.monster.pos, event.ms);
+            break;
         case World::What::Interacted:
             m_interacted = event.object.entity;
             m_interactedMs = event.ms;
@@ -156,10 +165,14 @@ namespace Finds {
     }
 
     void Finder::wantFloor(const World::Object& object, uint64_t ms) {
-        int type = m_links.TypeOf(object.gadget);
-        int map = Links::MapOf(object.group);
+        if (object.hasPos)
+            wantFloor(m_links.TypeOf(object.gadget), object.group, object.pos, ms);
+    }
+
+    void Finder::wantFloor(int type, uint32_t group, const World::Vec3& pos, uint64_t ms) {
+        int map = Links::MapOf(group);
         Scene::MapPos at;
-        if (!type || !object.hasPos || !map || !Scene::ToMap(object.pos, map, at))
+        if (!type || !map || !Scene::ToMap(pos, map, at))
             return;
         // the reach find looks at: the nearest map item of the types on any floor,
         // or PICKUP_RADIUS when it's nearer
@@ -170,7 +183,7 @@ namespace Finds {
             return;
         double radius = std::max(PICKUP_RADIUS, near.distance);
         double reach = std::max(2 * radius, radius + Links::MARGIN);
-        if (!Floors::At(object.group, *m_index, types, map, at.x, at.y, reach).known)
+        if (!Floors::At(group, *m_index, types, map, at.x, at.y, reach).known)
             m_floorWanted = std::max(m_floorWanted, ms + FLOOR_WANTED);
     }
 
@@ -499,6 +512,96 @@ namespace Finds {
         return true;
     }
 
+    // on its floor, looked for like find does
+    Finder::Fit Finder::fitOf(uint32_t group, int type, int map, double x, double y) const {
+        const std::unordered_set<int> types = { type };
+        Floors::Of floor;
+        MarkerIndex::Near near;
+        for (double radius = Links::RADIUS; radius <= FAR_RADIUS && !near.nearest; radius += FAR_STEP) {
+            floor = floorOf(group, types, map, x, y, std::max(2 * radius, radius + Links::MARGIN));
+            near = m_index->UniqueNear(types, map, x, y, radius, Links::MARGIN, floor.floor);
+        }
+        Fit fit;
+        fit.unique = near.unique;
+        fit.floorKnown = floor.known;
+        if (near.unique)
+            fit.points.push_back(near.nearest);
+        else
+            fit.points = near.close;
+        return fit;
+    }
+
+    // The one map item of the enemy's kind where it was born. Nothing when that one is
+    // done already: the enemy came back, and the next map item is another's. Not sure
+    // when two fit or when another living enemy of the kind that may have one left was
+    // born about as near to it, and maybe none of them when one that fits was done
+    // before this run or it isn't known whose world it was.
+    void Finder::killed(const World::Event& event, const World::World& world, std::vector<Found>& out) {
+        const World::Monster& monster = event.monster;
+        const Key key = { monster.group, monster.config };
+        int type = m_kinds.TypeOf(monster);
+        int map = Links::MapOf(monster.group);
+        bool worldKnown = world.KnowsWorld(event.ms);
+        Scene::MapPos at;
+        if (!type || !monster.hasPos || !map || (worldKnown && world.IsGuest()) || !Scene::ToMap(monster.pos, map, at)
+            || m_foundMonsters.count(key))
+            return;
+        Fit fit = fitOf(monster.group, type, map, at.x, at.y);
+        std::vector<const ItemCatalog::Point*> left;
+        bool cameBack = false;
+        for (const ItemCatalog::Point* p : fit.points) {
+            if (!m_taken.count(p->id))
+                left.push_back(p);
+            else if (!m_found.count(p->id) && !m_killedMaybe.count(p->id))
+                cameBack = true;
+        }
+        if (left.empty())
+            return;
+        Found found;
+        found.how = How::Killed;
+        found.ms = event.ms;
+        found.gadget = monster.id;
+        found.group = monster.group;
+        found.config = monster.config;
+        found.map = map;
+        found.x = at.x;
+        found.y = at.y;
+        found.type = type;
+        m_foundMonsters.insert(key);
+        for (const auto& [entity, other] : world.Monsters()) {
+            const Key theirs = { other.group, other.config };
+            Scene::MapPos there;
+            if (theirs == key || !other.hasPos || m_foundMonsters.count(theirs) || Links::MapOf(other.group) != map
+                || m_kinds.TypeOf(other) != type || !Scene::ToMap(other.pos, map, there)
+                || std::find(found.rivals.begin(), found.rivals.end(), theirs) != found.rivals.end())
+                continue;
+            bool asNear = std::any_of(left.begin(), left.end(), [&](const ItemCatalog::Point* p) {
+                double distance = std::hypot(at.x - p->x, at.y - p->y);
+                return std::hypot(there.x - p->x, there.y - p->y) < std::max(2 * distance, distance + Links::MARGIN);
+            });
+            if (!asNear)
+                continue;
+            // with its own map items done its kill is no find
+            Fit its = fitOf(other.group, type, map, there.x, there.y);
+            if (!its.points.empty() && std::all_of(its.points.begin(), its.points.end(),
+                    [&](const ItemCatalog::Point* p) { return m_taken.count(p->id) > 0; }))
+                continue;
+            found.rivals.push_back(theirs);
+        }
+        found.maybeNone = !fit.floorKnown || cameBack || !worldKnown;
+        if (fit.unique && found.rivals.empty() && !found.maybeNone) {
+            found.point = left.front()->id;
+            m_found.insert(found.point);
+            m_taken.insert(found.point);
+        } else {
+            for (const ItemCatalog::Point* p : left) {
+                found.candidates.push_back(p->id);
+                m_killedMaybe.insert(p->id);
+            }
+        }
+        out.push_back(std::move(found));
+    }
+
     static const char* FILE_NAME = "learned-links.json";
 
     Links::Known KnownLinks(const ItemCatalog::Catalog* catalog) {
@@ -519,12 +622,13 @@ namespace Finds {
         return known;
     }
 
-    std::set<int> AutoTypes(const Links::Known& links) {
+    std::set<int> AutoTypes(const Links::Known& links, const std::set<int>& enemies) {
         std::set<int> out = { Puzzles::SEELIE, Puzzles::TRIAL, Puzzles::MONUMENT, Puzzles::TORCH, Puzzles::SEEDS, Puzzles::PRIME_ICE,
             Puzzles::PNEUMOUSIA, Puzzles::ENERGY_TERMINAL, Puzzles::JADEWATER_FRUIT,
             Links::BURIED_CHEST, Links::SEALED_CHEST, Links::LIGHT_REVEALED_CHEST };
         for (auto& [gadget, type] : links)
             out.insert(type);
+        out.insert(enemies.begin(), enemies.end());
         return out;
     }
 
@@ -807,7 +911,7 @@ namespace Finds {
             Links::Known links = autoLearned;
             for (auto& [gadget, type] : KnownLinks(pack.get()))
                 links[gadget] = type;
-            now = AutoTypes(links);
+            now = AutoTypes(links, Enemies::Kinds(*pack).Types());
         }
         autoMade = true;
         autoCatalog = catalog;
@@ -852,6 +956,7 @@ namespace Finds {
         case How::PickedUp: return "picked up";
         case How::Back: return "back";
         case How::Used: return "used";
+        case How::Killed: return "killed";
         default: return "solved";
         }
     }
@@ -952,7 +1057,7 @@ namespace Finds {
                 }
                 std::cout << " (type " << f.type << ")";
                 if (f.how != How::Back)
-                    std::cout << ", floor " << (f.maybeNone ? "not known" : "known") << ", minimap " << minimap;
+                    std::cout << (f.maybeNone ? ", maybe none of them" : "") << ", minimap " << minimap;
                 std::cout << std::endl;
             }
             recordGrowing(found);

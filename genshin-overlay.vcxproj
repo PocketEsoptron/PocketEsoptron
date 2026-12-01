@@ -202,6 +202,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClCompile Include="src\packets\learner.cpp" />
     <ClCompile Include="src\packets\learning.cpp" />
     <ClCompile Include="src\packets\world.cpp" />
+    <ClCompile Include="src\packets\enemies.cpp" />
     <ClCompile Include="src\packets\floors.cpp" />
     <ClCompile Include="src\packets\links.cpp" />
     <ClCompile Include="src\packets\puzzles.cpp" />
@@ -276,6 +277,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClInclude Include="src\packets\learner.hpp" />
     <ClInclude Include="src\packets\learning.hpp" />
     <ClInclude Include="src\packets\world.hpp" />
+    <ClInclude Include="src\packets\enemies.hpp" />
     <ClInclude Include="src\packets\floors.hpp" />
     <ClInclude Include="src\packets\links.hpp" />
     <ClInclude Include="src\packets\puzzles.hpp" />

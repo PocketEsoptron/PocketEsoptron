@@ -3,6 +3,7 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <iterator>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -13,6 +14,7 @@
 #include "game_tables.hpp"
 #include "installed_pack.hpp"
 #include "item_files.hpp"
+#include "packets/enemies.hpp"
 #include "packets/finds.hpp"
 #include "packets/learner.hpp"
 #include "packets/links.hpp"
@@ -80,6 +82,65 @@ namespace {
         const Learner::Known& known, std::unordered_set<int32_t> done = {}, const GameServer::Server* server = nullptr,
         std::vector<Finds::Growing> growing = {}) {
         return play(RecordedMessages::read(messages), catalog, known, std::move(done), server, std::move(growing));
+    }
+
+    // the installed pack with the enemies' tables (tests/data/finds/enemies)
+    std::shared_ptr<const ItemCatalog::Catalog> enemyPack() {
+        static std::shared_ptr<const ItemCatalog::Catalog> loaded = []() -> std::shared_ptr<const ItemCatalog::Catalog> {
+            auto installed = installedPack();
+            if (!installed || !installed->game.gadgetCount())
+                return nullptr;
+            auto pack = std::make_shared<ItemCatalog::Catalog>(*installed);
+            if (!pack->game.read(GameTables::ENEMIES, Files::readText(DATA / "enemies" / "enemies.json"))
+                || !pack->game.read(GameTables::TITLES, Files::readText(DATA / "enemies" / "titles.json")))
+                return nullptr;
+            return pack;
+        }();
+        return loaded;
+    }
+
+    // the cuts have no login, so 7.2's ids are known from the start
+    Learner::Known known72() {
+        Learner::Known known;
+        known[""] = Learner::Shipped().at("7.2.0");
+        return known;
+    }
+
+    std::vector<Finds::Found> kills(const std::vector<Finds::Found>& found) {
+        std::vector<Finds::Found> out;
+        std::copy_if(found.begin(), found.end(), std::back_inserter(out), [](const Finds::Found& f) { return f.how == Finds::How::Killed; });
+        return out;
+    }
+
+    // the finds of a cut, with each of the learner's events changed before the World hears it
+    template <typename Change>
+    std::vector<Finds::Found> playChanged(const std::filesystem::path& messages, std::shared_ptr<const ItemCatalog::Catalog> catalog, Change change,
+                                             const std::function<void(Finds::Finder&, const std::vector<Finds::Found>&)>& after = {}) {
+        Learner::Learner learner(known72());
+        World::World world;
+        Links::Links links(Finds::KnownLinks(catalog.get()));
+        Finds::Finder finder(links);
+        finder.SetCatalog(catalog);
+        std::vector<Finds::Found> found;
+        std::vector<Learner::Event> in;
+        std::vector<World::Event> events;
+        for (const Messages::Message& m : RecordedMessages::read(messages)) {
+            learner.Feed(m, in);
+            for (Learner::Event& e : in) {
+                change(e);
+                world.Feed(e, events);
+            }
+            in.clear();
+            for (const World::Event& e : events) {
+                size_t had = found.size();
+                finder.Feed(e, world, found);
+                if (after && found.size() > had)
+                    after(finder, found);
+            }
+            events.clear();
+        }
+        finder.Finish(world, found);
+        return found;
     }
 
     std::vector<int32_t> points(const std::vector<Finds::Found>& found) {
@@ -669,4 +730,215 @@ TEST_CASE("Each Prime Ice Construct of one group is found at its own chest", "[f
             constructs.push_back({ f.config, f.point });
         }
     CHECK(constructs == std::vector<std::pair<uint32_t, int32_t>>{ { 12070, 104679 }, { 12071, 104680 } });
+}
+
+TEST_CASE("The Ruin Drake killed on the drake cut is found where it was born", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-drake.bin", catalog, known72()).found);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].point == 30143);
+    CHECK(found[0].type == 388);
+    CHECK(found[0].gadget == 24030201);
+    CHECK(found[0].group == 133302494);
+    CHECK(found[0].config == 494001);
+    CHECK(found[0].candidates.empty());
+}
+
+TEST_CASE("An enemy whose map item is done isn't found, and neither is the next one over", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    CHECK(kills(play(DATA / "7.2-drake.bin", catalog, known72(), { 30143 }).found).empty());
+    // camp 342's hilichurls: 342006 was born on 4095, 342007 near it and 4058
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-camps.bin", catalog, known72(), { 4095 }).found);
+    REQUIRE(!found.empty());
+    CHECK(found[0].config == 342007);
+    CHECK(found[0].point == 0);
+    CHECK(found[0].candidates == std::vector<int32_t>{ 4058 });
+    CHECK(found[0].maybeNone);
+    // 342006's own map item is done, so its kill can't tell whose 4058 is
+    CHECK(std::find(found[0].rivals.begin(), found[0].rivals.end(), std::pair<uint32_t, uint32_t>(133002342, 342006)) == found[0].rivals.end());
+    for (const Finds::Found& f : found)
+        CHECK(f.config != 342006);
+}
+
+TEST_CASE("A map item of this run's kills ticked since doesn't count as an enemy come back", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    // 806 may be 82351, ticked before 803 is killed, which is 82351 or 82352
+    auto tick = [](Finds::Finder& finder, const std::vector<Finds::Found>& found) {
+        if (found.back().config == 807)
+            finder.SetDone({ 82351 });
+    };
+    std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-camps.bin", catalog, [](Learner::Event&) {}, tick));
+    auto it = std::find_if(found.begin(), found.end(), [](const Finds::Found& f) { return f.config == 803; });
+    REQUIRE(it != found.end());
+    CHECK(it->candidates == std::vector<int32_t>{ 82352 });
+    CHECK_FALSE(it->maybeNone);
+}
+
+TEST_CASE("A kill while it isn't known whose world it is may be none", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-drake.bin", catalog, [](Learner::Event& e) { e.avatars.clear(); }));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].point == 0);
+    CHECK(found[0].candidates == std::vector<int32_t>{ 30143 });
+    CHECK(found[0].maybeNone);
+}
+
+TEST_CASE("The enemies of a camp wait while more than one map item fits them", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-camps.bin", catalog, known72()).found);
+    // two of camp 133002342, all four of 133002242, one of 133002250
+    struct Right { uint32_t config; int32_t point; std::set<int32_t> candidates; };
+    const std::vector<Right> right = {
+        { 342007, 0, { 4095, 4058 } },
+        { 342006, 4095, {} },
+        { 806, 0, { 82349, 82350, 82351, 82352 } },
+        { 807, 0, { 82349, 82350, 82351, 82352 } },
+        { 803, 0, { 82351, 82352 } },
+        { 804, 0, { 82349, 82350, 82351, 82352 } },
+        { 250003, 0, { 68076, 85341, 68077, 4025 } },
+    };
+    REQUIRE(found.size() == right.size());
+    for (size_t i = 0; i < right.size(); i++) {
+        INFO(right[i].config);
+        CHECK(found[i].config == right[i].config);
+        CHECK(found[i].type == 55);
+        CHECK(found[i].point == right[i].point);
+        CHECK(std::set<int32_t>(found[i].candidates.begin(), found[i].candidates.end()) == right[i].candidates);
+    }
+}
+
+TEST_CASE("No kill is found in another player's world, and they are again back home", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    // the cuts were made alone: the same play with the player's characters as another world gives them
+    bool seen = false;
+    auto guest = [&](Learner::Event& e) {
+        for (Learner::Avatar& a : e.avatars) {
+            seen = true;
+            a.peer = 2;
+        }
+    };
+    CHECK(kills(playChanged(DATA / "7.2-drake.bin", catalog, guest)).empty());
+    CHECK(seen);
+    // the last scene of the camps cut is the player's own again
+    int scenes = 0;
+    auto home = [&](Learner::Event& e) {
+        scenes += e.kind == Learner::Kind::SceneChanged;
+        if (scenes < 3)
+            for (Learner::Avatar& a : e.avatars)
+                a.peer = 2;
+    };
+    std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-camps.bin", catalog, home));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].config == 250003);
+}
+
+TEST_CASE("An enemy with a name of its own is no kind's", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    auto named = [](Learner::Event& e) {
+        for (Learner::Monster& m : e.monsters)
+            m.title = 10001;
+    };
+    CHECK(kills(playChanged(DATA / "7.2-drake.bin", catalog, named)).empty());
+}
+
+TEST_CASE("The enemies' kinds are the handbook's, without the bosses", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    Enemies::Kinds kinds(*catalog);
+    auto typeOf = [&](uint32_t id, uint32_t title = 0) {
+        Learner::Monster m;
+        m.id = id;
+        m.title = title;
+        return kinds.TypeOf(m);
+    };
+    CHECK(typeOf(21010301) == 55);
+    CHECK(typeOf(24030201) == 388);
+    // not in the handbook itself, its family is the Ruin Guard's
+    CHECK(typeOf(24010199) == 27);
+    // Expedition Returner says what it is, Ultra-Massive Cryo Slime is a name
+    CHECK(typeOf(24010101, 10611) == 27);
+    CHECK(typeOf(24010101, 10001) == 0);
+    // a title the table hasn't
+    CHECK(typeOf(24010101, 99999) == 0);
+    // the Ruin Grader, with the Ruin Guard in the handbook
+    CHECK(typeOf(24010301) == 150);
+    CHECK(typeOf(24010304) == 150);
+    // Electro Hypostasis, a fox
+    CHECK(typeOf(20040101) == 0);
+    CHECK(typeOf(28030301) == 0);
+    for (int type : Finds::AutoTypes(Finds::KnownLinks(catalog.get()), kinds.Types()))
+        CHECK(type != 547);
+    // no kind is HoYoLAB's type without a name
+    ItemCatalog::Catalog nameless = *catalog;
+    REQUIRE(nameless.game.read(GameTables::ENEMIES, R"([{"id":1,"monsterCategory":"Common","monsterIdList":[21010301]}])"));
+    CHECK(Enemies::Kinds(nameless).Types().empty());
+    CHECK(Finds::AutoTypes(Finds::KnownLinks(catalog.get()), kinds.Types()).count(55) == 1);
+    CHECK(Finds::AutoTypes(Finds::KnownLinks(catalog.get())).count(55) == 0);
+}
+
+TEST_CASE("The enemies killed on every recording", "[finds]") {
+    std::vector<std::filesystem::path> recordings = RecordedMessages::recordings();
+    auto catalog = enemyPack();
+    if (recordings.empty() || !catalog)
+        SKIP("no recordings or no items pack with the game's tables on this PC");
+    // the map items found for sure, by where each enemy was born against HoYoLAB's points (not checked in
+    // game), and how many kills wait
+    const std::map<std::string, std::pair<std::vector<int32_t>, size_t>> right = {
+        { "2026-10-17_18-39", { { 2494, 2501, 2510 }, 1 } },
+        { "2026-10-17_21-00", { { 2451, 1507, 3025 }, 1 } },
+        { "2026-10-18_pickups2-check", { { 32784 }, 3 } },
+        { "2026-10-18_puzzles", { { 87931, 30146, 29537 }, 8 } },
+        { "2026-10-19_puzzles", { { 3268 }, 4 } },
+        { "2026-10-19_stonepile", { {}, 1 } },
+        { "2026-11-19_a-s4-live", { {}, 2 } },
+        { "2026-11-21_a-s4-puzzles", { { 67433, 67474, 67497, 67547, 67439, 67484, 67496 }, 4 } },
+        { "2026-11-22_play", { { 67728, 65580, 65581, 65527, 67437, 104391, 104311 }, 20 } },
+        { "2026-11-24_g-s2-live", { {}, 6 } },
+        { "2026-11-25_g-s4-live", { {}, 1 } },
+        { "2026-11-26_session-10-33", { { 105114 }, 7 } },
+        { "2026-11-30_session-19-49", { { 54888 }, 0 } },
+        { "2026-12-01_session-10-05", { { 54824, 54825 }, 2 } },
+    };
+    for (const std::filesystem::path& recording : recordings) {
+        std::vector<int32_t> sure;
+        size_t waiting = 0;
+        for (const Finds::Found& f : kills(play(recording / "messages.bin", catalog, Learner::Shipped()).found)) {
+            if (f.point)
+                sure.push_back(f.point);
+            else
+                waiting++;
+        }
+        auto it = right.find(recording.filename().string());
+        INFO(recording.filename().string());
+        CHECK(sure == (it == right.end() ? std::vector<int32_t>() : it->second.first));
+        CHECK(waiting == (it == right.end() ? 0 : it->second.second));
+    }
+}
+
+TEST_CASE("Nothing but the kills comes out different with the enemies' tables", "[finds]") {
+    std::vector<std::filesystem::path> recordings = RecordedMessages::recordings();
+    auto catalog = enemyPack();
+    if (recordings.empty() || !catalog)
+        SKIP("no recordings or no items pack with the game's tables on this PC");
+    for (const std::filesystem::path& recording : recordings) {
+        std::vector<Finds::Found> with = play(recording / "messages.bin", catalog, Learner::Shipped()).found;
+        with.erase(std::remove_if(with.begin(), with.end(), [](const Finds::Found& f) { return f.how == Finds::How::Killed; }), with.end());
+        INFO(recording.filename().string());
+        CHECK(points(with) == points(play(recording / "messages.bin", installedPack(), Learner::Shipped()).found));
+    }
 }

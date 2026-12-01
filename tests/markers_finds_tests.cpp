@@ -106,6 +106,20 @@ TEST_CASE("Two waiting finds on the same two map items tick both", "[markers]") 
     CHECK(m.collected() == std::set<int>{ 65365, 65366 });
 }
 
+TEST_CASE("An enemy killed again after a restart waits once, for its one map item", "[markers]") {
+    Markers m;
+    m.run(R"(
+        found({ id = 1795365183884001, how = "killed", object = "133002242/806", maybe = { 82351, 82352 }, rivals = {} })
+        start()
+        found({ id = 1795365183884002, how = "killed", object = "133002242/806", maybe = { 82351, 82352 }, rivals = {} })
+    )");
+    CHECK(m.collected().empty());
+    CHECK(m.maybe(82351));
+    m.run(R"(found({ id = 1795365183884003, how = "killed", object = "133002242/806", point = 82352 }))");
+    CHECK(m.collected() == std::set<int>{ 82352 });
+    CHECK_FALSE(m.maybe(82351));
+}
+
 TEST_CASE("The player's tick of a maybe takes the find, the other maybe isn't ticked", "[markers]") {
     Markers m;
     m.run(R"(

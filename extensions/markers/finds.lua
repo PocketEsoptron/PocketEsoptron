@@ -4,7 +4,8 @@
 -- once one is left, no other object may own it and its floor is known, or
 -- when as many such waiting finds as map items share a set of them. The
 -- player's own tap on a maybe takes one find that waited on it; other ticks
--- only leave it out of the finds. A find of a thing that grows back has
+-- only leave it out of the finds. An enemy that came back and is killed again
+-- while its find waits still waits once. A find of a thing that grows back has
 -- back_at, and its tick comes off by itself then, also after a restart, or
 -- sooner when the overlay sees its object again. Kept in finds.json. The
 -- ticks and what waits to grow back go to the overlay, so its finds pass over
@@ -231,6 +232,13 @@ local function grewBack(object)
     end
 end
 
+-- the index of the object's waiting find, nil without one
+local function waitingOf(object)
+    for i, w in ipairs(waiting) do
+        if object and w.object == object then return i end
+    end
+end
+
 -- the finds of GetFinds, oldest first; with auto off they're passed over,
 -- but what grew back still comes off
 function finds.take(list)
@@ -252,9 +260,15 @@ function finds.take(list)
                     end
                 end
                 local point = math.tointeger(f.point)
+                -- an object has one map item, of its two finds the one that says more stays
+                local old = waitingOf(object)
+                if old and (point and point > 0 or f.back_at or waiting[old].none and not f.maybe_none) then
+                    table.remove(waiting, old)
+                    old = nil
+                end
                 if point and point > 0 then
                     tickUntil({ point }, backAt(f.back_at), { object })
-                else
+                elseif not old then
                     local maybe = ids(f.maybe)
                     if #maybe > 0 then
                         waiting[#waiting + 1] = { maybe = maybe, rivals = texts(f.rivals), back = backAt(f.back_at), object = object,

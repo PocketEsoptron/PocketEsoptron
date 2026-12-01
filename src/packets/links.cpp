@@ -394,7 +394,7 @@ namespace Links {
     }
 
     // lower case, every run of spaces (also no-break ones) one space, no plural s
-    static std::string nameKey(std::string_view name) {
+    std::string NameKey(std::string_view name) {
         std::string out;
         for (size_t i = 0; i < name.size(); i++) {
             unsigned char c = (unsigned char)name[i];
@@ -417,7 +417,7 @@ namespace Links {
         for (const ItemCatalog::TypeGroup& group : catalog.groups)
             for (const ItemCatalog::Type& type : group.types)
                 if (types.regrows.count(type.id)) {
-                    auto [at, added] = out.emplace(nameKey(type.name), type.id);
+                    auto [at, added] = out.emplace(NameKey(type.name), type.id);
                     if (!added && at->second != type.id) at->second = 0;
                 }
         return out;
@@ -427,7 +427,7 @@ namespace Links {
         GameTables::Material material;
         if (!item || !tables.material(item, material) || material.name.empty() || !Regrow::Of(item, tables).grows())
             return 0;
-        auto type = regrowsByName.find(nameKey(material.name));
+        auto type = regrowsByName.find(NameKey(material.name));
         return type != regrowsByName.end() ? type->second : 0;
     }
 

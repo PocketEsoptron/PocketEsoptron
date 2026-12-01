@@ -142,6 +142,8 @@ namespace Links {
     // the regrows groups' types by their names as ItemType compares them, 0 for a
     // name two types have
     extern std::map<std::string, int> RegrowsByName(const ItemCatalog::Catalog& catalog);
+    // a name as the types' names are compared: lower case, one space between words, no plural s
+    extern std::string NameKey(std::string_view name);
     // The one type named like an item that grows back, 0 when none is. What a
     // gather point really gives can be another item than its row says,
     // Fontaine's Condessence rocks are rows of Crystal Chunk.

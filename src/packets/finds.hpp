@@ -10,37 +10,40 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "enemies.hpp"
 #include "floors.hpp"
 #include "links.hpp"
 #include "puzzles.hpp"
 #include "world.hpp"
 
 namespace GameServer { struct Server; }
-namespace ItemCatalog { class Catalog; }
+namespace ItemCatalog { class Catalog; struct Point; }
 namespace MarkerIndex { class Index; }
 
 // The map items the player has just done, from what the World tells: a chest
 // opened, a pickup taken (gone with reason 2 with its item got in the same
 // moment), a viewpoint used (gone with reason 2 right after the player
-// interacted with it) and a puzzle solved. Only objects the World saw appear
-// count, so nothing from before the overlay listened. A pickup that grows back
-// (Regrow) says when, and can be found again from then, or sooner when its
-// object is seen again: the game never sends a picked object before it's back.
+// interacted with it), a puzzle solved and an enemy killed in the player's own
+// world (gone with reason 2). Only objects the World saw appear count, so
+// nothing from before the overlay listened. A pickup that grows back (Regrow)
+// says when, and can be found again from then, or sooner when its object is
+// seen again: the game never sends a picked object before it's back.
 
 namespace Finds {
     // Back: an object waiting to grow back was seen again, it's back already;
-    // Used: a viewpoint looked from
-    enum class How { Opened, PickedUp, Solved, Back, Used };
+    // Used: a viewpoint looked from; Killed: an enemy, where it was born
+    enum class How { Opened, PickedUp, Solved, Back, Used, Killed };
 
     struct Found {
         How how = How::Opened;
         uint64_t ms = 0;
-        // the game's object
+        // the game's object, a monster's id for a kill
         uint32_t gadget = 0, group = 0, config = 0;
         // where it was on the map
         int map = 0;
         double x = 0, y = 0;
-        // the map item's type: the one its gadget is linked to, or a puzzle chest for a chest
+        // the map item's type: the one its gadget is linked to, or a puzzle chest for a chest,
+        // or an enemy's kind
         int type = 0;
         // a pickup's item, and when it grows back in Unix seconds (Regrow), 0 when it doesn't
         uint32_t item = 0;
@@ -51,7 +54,9 @@ namespace Finds {
         int32_t point = 0;
         // when point is 0: the ones that could be, nearest first
         std::vector<int32_t> candidates;
-        // when point is 0: it may be none of them, its floor isn't known (Floors::At)
+        // when point is 0: it may be none of them, as its floor isn't known (Floors::At),
+        // or for an enemy as one that fits was done before this run (enemies come back)
+        // or it isn't known whose world it was
         bool maybeNone = false;
         // when point is 0: the other objects of the types (group, config) about as
         // near, whose map item it may be
@@ -140,6 +145,14 @@ namespace Finds {
         // Floors::At, else the player's floor on that map
         Floors::Of floorOf(uint32_t group, const std::unordered_set<int>& types, int map, double x, double y, double reach) const;
         void wantFloor(const World::Object& object, uint64_t ms);
+        void wantFloor(int type, uint32_t group, const World::Vec3& pos, uint64_t ms);
+        // the map items an enemy born there may be, the done ones too, nearest first
+        struct Fit {
+            std::vector<const ItemCatalog::Point*> points;
+            bool unique = false, floorKnown = false;
+        };
+        Fit fitOf(uint32_t group, int type, int map, double x, double y) const;
+        void killed(const World::Event& event, const World::World& world, std::vector<Found>& out);
         bool find(How how, const World::Object& object, uint64_t ms, const World::World& world, Found& out, uint32_t item = 0);
         uint32_t itsItem(const Gone& gone, const Got& got) const;
         int itemType(uint32_t item) const;
@@ -156,6 +169,7 @@ namespace Finds {
         Links::Types m_types;
         // Links::RegrowsByName of the pack
         std::map<std::string, int> m_regrowsByName;
+        Enemies::Kinds m_kinds;
         using Key = std::pair<uint32_t, uint32_t>;
         struct Back {
             int64_t at = 0;
@@ -164,7 +178,9 @@ namespace Finds {
         // found this run; given as done; both, and for pickups that grow back the
         // ones waiting to
         std::unordered_set<int32_t> m_found, m_done, m_taken, m_growingTaken;
-        std::set<Key> m_foundObjects;
+        std::set<Key> m_foundObjects, m_foundMonsters;
+        // the ones this run's unsure kills may be, done since or not
+        std::unordered_set<int32_t> m_killedMaybe;
         // the ones found this run that grow back, with when
         std::map<int32_t, int64_t> m_backPoints;
         std::map<Key, Back> m_backObjects;
@@ -196,9 +212,9 @@ namespace Finds {
     // gathers by their items' names
     extern Links::Known KnownLinks(const ItemCatalog::Catalog* catalog);
     // the map item types found by themselves: the ones the links' gadgets are,
-    // the puzzle chests a chest can sit on, and the puzzles. Mini Puzzles are left out,
-    // only a few kinds of them are found
-    extern std::set<int> AutoTypes(const Links::Known& links);
+    // the puzzle chests a chest can sit on, the puzzles, and the enemies. Mini Puzzles are
+    // left out, only a few kinds of them are found
+    extern std::set<int> AutoTypes(const Links::Known& links, const std::set<int>& enemies = {});
     // the votes of the learned file into links; a file that doesn't read is kept aside as
     // .broken, false when it couldn't be
     extern bool LoadVotes(const std::filesystem::path& file, Links::Links& links);

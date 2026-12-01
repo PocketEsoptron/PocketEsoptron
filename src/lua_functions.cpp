@@ -2929,6 +2929,7 @@ namespace LuaFunctions {
 		case Finds::How::PickedUp: return "picked_up";
 		case Finds::How::Back: return "back";
 		case Finds::How::Used: return "used";
+		case Finds::How::Killed: return "killed";
 		default: return "solved";
 		}
 	}
