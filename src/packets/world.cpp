@@ -10,6 +10,8 @@ namespace World {
     // lists of left entities are cleared at this size, they only guard against old messages
     static constexpr size_t GONE_CAP = 50000;
     static constexpr size_t PAST_CAP = 5000;
+    static constexpr size_t MONSTERS_CAP = 5000;
+    static constexpr size_t AVATARS_CAP = 1000;
     // as long as the learner holds a message for its kind to be learned
     static constexpr uint64_t PAST_MS = 10 * 60 * 1000;
     // metres between two moves that only a teleport covers (moves come several times a second)
@@ -34,7 +36,9 @@ namespace World {
         // the nodes and the buckets, roughly what the standard maps cost on MSVC
         return m_objects.size() * (sizeof(Object) + 40) + m_objects.bucket_count() * 8
              + m_placed.size() * 48 + m_goneAt.size() * 32 + m_goneAt.bucket_count() * 8
-             + m_past.size() * (sizeof(Object) + 48);
+             + m_past.size() * (sizeof(Object) + 48)
+             + m_monsters.size() * (sizeof(Monster) + 40) + m_monsters.bucket_count() * 8
+             + m_peers.size() * 40 + m_peers.bucket_count() * 8;
     }
 
     // news older than what we know of the entity, or than its leaving or the scene entry
@@ -95,7 +99,46 @@ namespace World {
         }
     }
 
+    void World::appear(const Learner::Monster& in, uint64_t ms, bool replayed, std::vector<Event>& out) {
+        // one another monster called stands for no place
+        if (!in.group || stale(in.entity, ms))
+            return;
+        auto old = m_monsters.find(in.entity);
+        bool had = old != m_monsters.end();
+        if (had && old->second.ms > ms)
+            return;
+        if (!had && m_monsters.size() >= MONSTERS_CAP)
+            capMonsters();
+        Monster& m = m_monsters[in.entity];
+        const Monster before = m;
+        static_cast<Learner::Monster&>(m) = in;
+        m.ms = ms;
+        // an entry without the birthplace keeps the one heard before
+        if (!m.hasPos && before.hasPos) {
+            m.hasPos = true;
+            m.pos = before.pos;
+        }
+        if (had)
+            return;
+        Event ev;
+        ev.what = What::MonsterAppeared;
+        ev.ms = ms;
+        ev.replayed = replayed;
+        ev.monster = m;
+        out.push_back(ev);
+    }
+
+    // whose the player's avatar is; the last one known when its entry didn't come
+    void World::peer() {
+        auto p = m_peers.find(m_avatar);
+        if (p == m_peers.end() || p->second.first == m_peer)
+            return;
+        m_peer = p->second.first;
+        m_peerMs = p->second.second;
+    }
+
     void World::leave(uint64_t entity, uint64_t ms) {
+        m_monsters.erase(entity);
         auto o = m_objects.find(entity);
         if (o != m_objects.end()) {
             const Object& left = o->second;
@@ -134,6 +177,18 @@ namespace World {
         }
     }
 
+    // like cap, down to nine tenths
+    void World::capMonsters() {
+        std::vector<std::pair<float, uint64_t>> order;
+        order.reserve(m_monsters.size());
+        for (auto& [entity, m] : m_monsters)
+            order.push_back({ !m_hasPlayer ? float(m.ms - m_sceneMs) : m.hasPos ? -dist2(m.pos, m_player) : -3e38f, entity });
+        size_t drop = m_monsters.size() - MONSTERS_CAP * 9 / 10;
+        std::nth_element(order.begin(), order.begin() + drop, order.end());
+        for (size_t i = 0; i < drop; i++)
+            m_monsters.erase(order[i].second);
+    }
+
     // what went away by (group, config), for an opening heard late (a replay)
     void World::keep(const Object& o, uint64_t ms) {
         if (!o.group && !o.config)
@@ -157,6 +212,8 @@ namespace World {
             keep(o->second, ms);
             o = m_objects.erase(o);
         }
+        for (auto m = m_monsters.begin(); m != m_monsters.end();)
+            m = m->second.ms < ms ? m_monsters.erase(m) : std::next(m);
         m_placed.clear();
         for (auto& [entity, o] : m_objects)
             if (o.group || o.config)
@@ -173,6 +230,21 @@ namespace World {
         case Kind::ObjectsNear:
             for (const Learner::Object& o : in.objects)
                 appear(o, in.ms, in.replayed, out);
+            for (const Learner::Monster& m : in.monsters)
+                appear(m, in.ms, in.replayed, out);
+            if (m_peers.size() >= AVATARS_CAP)
+                m_peers.clear();
+            // one from before the scene entry may be from another world
+            for (const Learner::Avatar& a : in.avatars) {
+                if (in.ms < m_sceneMs)
+                    break;
+                auto& [whose, since] = m_peers[a.entity];
+                if (whose != a.peer && since <= in.ms) {
+                    whose = a.peer;
+                    since = in.ms;
+                }
+            }
+            peer();
             cap();
             break;
         case Kind::StateChanged: {
@@ -206,9 +278,15 @@ namespace World {
         }
         case Kind::ObjectGone: {
             const Object* o = Find(in.entity);
-            if (o && o->ms > in.ms)
+            auto m = m_monsters.find(in.entity);
+            if ((o && o->ms > in.ms) || (m != m_monsters.end() && m->second.ms > in.ms))
                 break;
-            if (o) {
+            if (m != m_monsters.end()) {
+                ev.what = What::MonsterLeft;
+                ev.monster = m->second;
+                ev.reason = in.value;
+                out.push_back(ev);
+            } else if (o) {
                 ev.what = What::Left;
                 ev.object = *o;
                 ev.reason = in.value;
@@ -242,6 +320,8 @@ namespace World {
             m_hasPlayer = true;
             m_player = in.pos;
             m_movedMs = in.ms;
+            m_avatar = in.entity;
+            peer();
             ev.what = What::PlayerMoved;
             ev.pos = in.pos;
             out.push_back(ev);

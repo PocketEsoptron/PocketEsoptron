@@ -54,6 +54,25 @@ namespace Learner {
         uint32_t state = 0;
     };
 
+    // an enemy or an animal, by the entry's part 11; the part's fields kept their numbers since 3.x
+    struct Monster {
+        uint64_t entity = 0;
+        uint32_t id = 0;
+        // where it was placed, 0 and 0 for one another monster called
+        uint32_t group = 0, config = 0;
+        // the name over it, MonsterTitleExcelConfigData's titleID
+        uint32_t title = 0;
+        // where it was born, not where it walked to
+        bool hasPos = false;
+        Vec3 pos;
+    };
+
+    // a player's character, and whose it is: 1 is the player whose world it is
+    struct Avatar {
+        uint64_t entity = 0;
+        uint32_t peer = 0;
+    };
+
     struct Event {
         Kind kind = Kind::Count;
         uint64_t ms = 0;
@@ -61,6 +80,8 @@ namespace Learner {
         bool replayed = false;
         // objects near
         std::vector<Object> objects;
+        std::vector<Monster> monsters;
+        std::vector<Avatar> avatars;
         // state changed, object gone, interact, its answer, player moved
         uint64_t entity = 0;
         // interact and its answer

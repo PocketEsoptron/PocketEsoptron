@@ -8,11 +8,12 @@
 #include "learner.hpp"
 
 // What the game told us is around the player, from Learning's events only:
-// the objects near by entity and by their placed (group, config), and where
-// the player is. Nothing here reads messages or writes to disk.
+// the objects near by entity and by their placed (group, config), the monsters,
+// and where the player is. Nothing here reads messages or writes to disk.
 //
 // One reset rule: a scene entry (or a teleport's jump) drops everything heard
-// before it. One cap: past CAP objects the farthest from the player go first.
+// before it. One cap: past CAP objects the farthest from the player go first,
+// past MONSTERS_CAP monsters the same.
 
 namespace World {
     using Learner::Vec3;
@@ -32,7 +33,12 @@ namespace World {
         uint64_t ms = 0;
     };
 
-    enum class What { Appeared, StateChanged, Opened, Left, GotItem, PlayerMoved, SceneChanged, Interacted };
+    struct Monster : Learner::Monster {
+        // the newest news about it
+        uint64_t ms = 0;
+    };
+
+    enum class What { Appeared, StateChanged, Opened, Left, GotItem, PlayerMoved, SceneChanged, Interacted, MonsterAppeared, MonsterLeft };
 
     struct Event {
         What what = What::Appeared;
@@ -46,7 +52,9 @@ namespace World {
         bool known = true;
         // StateChanged
         uint32_t oldState = 0;
-        // Left: the game's reason
+        // MonsterAppeared, MonsterLeft
+        Monster monster;
+        // Left, MonsterLeft: the game's reason
         uint32_t reason = 0;
         // GotItem: where from, and (item, count)
         uint32_t source = 0;
@@ -69,6 +77,13 @@ namespace World {
 
         bool HasPlayer() const { return m_hasPlayer; }
         const Vec3& Player() const { return m_player; }
+        // the placed monsters around, by entity
+        const std::unordered_map<uint64_t, Monster>& Monsters() const { return m_monsters; }
+        // the player is in another player's world; false while that isn't known
+        bool IsGuest() const { return m_peer > 1; }
+        // whose world it was at ms is known: the player's avatar was heard by then and
+        // has been the same player's since
+        bool KnowsWorld(uint64_t ms) const { return m_peer && ms >= m_peerMs; }
         // the last scene entry, 0 before the first
         uint64_t SceneMs() const { return m_sceneMs; }
         // about what it holds in memory
@@ -76,9 +91,12 @@ namespace World {
 
     private:
         void appear(const Learner::Object& o, uint64_t ms, bool replayed, std::vector<Event>& out);
+        void appear(const Learner::Monster& m, uint64_t ms, bool replayed, std::vector<Event>& out);
+        void peer();
         void leave(uint64_t entity, uint64_t ms);
         void unplace(const Object& o);
         void cap();
+        void capMonsters();
         void reset(uint64_t ms);
         void keep(const Object& o, uint64_t ms);
         bool stale(uint64_t entity, uint64_t ms) const;
@@ -89,6 +107,13 @@ namespace World {
         std::unordered_map<uint64_t, uint64_t> m_goneAt;
         // what went away lately by (group, config) and when, for an opening heard after it
         std::map<std::pair<uint32_t, uint32_t>, std::pair<Object, uint64_t>> m_past;
+        std::unordered_map<uint64_t, Monster> m_monsters;
+        // avatar: whose it is and since when, the entity the player moves, whose that
+        // was and since when
+        std::unordered_map<uint64_t, std::pair<uint32_t, uint64_t>> m_peers;
+        uint64_t m_avatar = 0;
+        uint32_t m_peer = 0;
+        uint64_t m_peerMs = 0;
         bool m_hasPlayer = false;
         Vec3 m_player;
         uint64_t m_sceneMs = 0;

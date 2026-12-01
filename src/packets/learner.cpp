@@ -37,6 +37,7 @@ namespace Learner {
 
     // the game's own number ranges
     static bool isGadget(uint64_t v) { return v >= 70000000 && v <= 79999999; }
+    static bool isMonster(uint64_t v) { return v >= 20000000 && v <= 29999999; }
     static bool isItem(uint64_t v) { return v >= 100 && v <= 999999; }
     // GadgetState: default, chests, gears, crystals
     static bool isState(uint64_t v) {
@@ -740,6 +741,33 @@ namespace Learner {
         }
     }
 
+    // parts of an objects near entry and their fields, the same numbers in every version since 3.x
+    static constexpr uint32_t AVATAR_PART = 10, AVATAR_PEER = 4;
+    static constexpr uint32_t MONSTER_PART = 11, MONSTER_ID = 1, MONSTER_GROUP = 2, MONSTER_CONFIG = 3, MONSTER_TITLE = 15;
+    static constexpr uint32_t AUTHORITY_PART = 21, AUTHORITY_BORN = 4;
+
+    // an entry that isn't a gadget: a monster or an avatar, the rest say nothing
+    static void other(const std::vector<Messages::Field>& e, uint64_t entity, Event& ev) {
+        std::vector<Messages::Field> part, inner;
+        if (const Messages::Field* f = one(e, MONSTER_PART, 2); f && sub(f->bytes, part)) {
+            Monster m;
+            m.entity = entity;
+            m.id = uint32_t(valueOr0(part, MONSTER_ID));
+            m.group = uint32_t(valueOr0(part, MONSTER_GROUP));
+            m.config = uint32_t(valueOr0(part, MONSTER_CONFIG));
+            m.title = uint32_t(valueOr0(part, MONSTER_TITLE));
+            if (!isMonster(m.id))
+                return;
+            const Messages::Field* authority = one(e, AUTHORITY_PART, 2);
+            const Messages::Field* born = authority && sub(authority->bytes, inner) ? one(inner, AUTHORITY_BORN, 2) : nullptr;
+            m.hasPos = born && vec3(born->bytes, m.pos);
+            ev.monsters.push_back(m);
+        } else if (const Messages::Field* f = one(e, AVATAR_PART, 2); f && sub(f->bytes, part)) {
+            if (uint32_t peer = uint32_t(valueOr0(part, AVATAR_PEER)))
+                ev.avatars.push_back({ entity, peer });
+        }
+    }
+
     Learner::Read Learner::read(Kind kind, uint64_t t, const Fields& fs, const Sig& sig, Event& ev, std::vector<Fields>& raws) {
         ev = Event();
         ev.kind = kind;
@@ -782,6 +810,7 @@ namespace Learner {
                     raws.push_back(std::move(g));
                 } else {
                     raws.push_back({});
+                    other(e, o.entity, ev);
                     m_others.insert(o.entity);
                     m_entitiesChanged = true;
                 }
