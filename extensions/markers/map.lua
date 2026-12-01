@@ -389,6 +389,126 @@ local function drawEach(view, rules, half, tapHalf, mouseX, mouseY)
     end
 end
 
+
+local ROUTE_COLOR, ROUTE_WIDTH = 0xFF00FFFF, 6
+map.ROUTE_WIDTH = ROUTE_WIDTH
+
+local shownSet, shownSetAt = {}, nil
+local function shownTypeSet()
+    if shownSetAt ~= selection.version then
+        shownSet, shownSetAt = {}, selection.version
+        for _, typeId in ipairs(selection.shownTypes()) do shownSet[typeId] = true end
+    end
+    return shownSet
+end
+
+local function boundsOf(route)
+    if route.minX then return end
+    local first = true
+    for _, pt in ipairs(route.points) do
+        if first then
+            route.minX, route.maxX, route.minY, route.maxY = pt.x, pt.x, pt.y, pt.y
+            first = false
+        else
+            route.minX, route.maxX = math.min(route.minX, pt.x), math.max(route.maxX, pt.x)
+            route.minY, route.maxY = math.min(route.minY, pt.y), math.max(route.maxY, pt.y)
+        end
+    end
+    if first then route.minX, route.maxX, route.minY, route.maxY = 0, 0, 0, 0 end
+end
+
+local function clipSegment(x0, y0, x1, y1, left, top, right, bottom)
+    local dx, dy = x1 - x0, y1 - y0
+    local t0, t1 = 0, 1
+    local p = { -dx, dx, -dy, dy }
+    local q = { x0 - left, right - x0, y0 - top, bottom - y0 }
+    for i = 1, 4 do
+        if p[i] == 0 then
+            if q[i] < 0 then return nil end
+        else
+            local t = q[i] / p[i]
+            if p[i] < 0 then
+                if t > t1 then return nil end
+                if t > t0 then t0 = t end
+            else
+                if t < t0 then return nil end
+                if t < t1 then t1 = t end
+            end
+        end
+    end
+    return x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy
+end
+
+local function clipCircle(x0, y0, x1, y1, cx, cy, r)
+    local dx, dy = x1 - x0, y1 - y0
+    local a = dx * dx + dy * dy
+    if a == 0 then return nil end
+    local fx, fy = x0 - cx, y0 - cy
+    local b = 2 * (fx * dx + fy * dy)
+    local c = fx * fx + fy * fy - r * r
+    local disc = b * b - 4 * a * c
+    if disc < 0 then return nil end
+    local root = math.sqrt(disc)
+    local t0, t1 = (-b - root) / (2 * a), (-b + root) / (2 * a)
+    if t0 < 0 then t0 = 0 end
+    if t1 > 1 then t1 = 1 end
+    if t0 > t1 then return nil end
+    return x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy
+end
+
+local function drawLine(x0, y0, x1, y1, color, width, clip)
+    if clip.radius then
+        x0, y0, x1, y1 = clipCircle(x0, y0, x1, y1, clip.cx, clip.cy, clip.radius)
+    else
+        x0, y0, x1, y1 = clipSegment(x0, y0, x1, y1, clip.left, clip.top, clip.right, clip.bottom)
+    end
+    if not x0 then return end
+    local dx, dy = x1 - x0, y1 - y0
+    local length = math.sqrt(dx * dx + dy * dy)
+    local half = width / 2
+    local dots = math.max(1, math.ceil(length / (width * 0.6)))
+    for i = 0, dots do
+        local t = i / dots
+        local x, y = x0 + dx * t, y0 + dy * t
+        DrawRect(x - half, y - half, x + half, y + half, color, { rounding = half })
+    end
+end
+
+function map.drawRoutes(view, clip, width)
+    if not next(guide.shown_routes) then return end
+    local types = shownTypeSet()
+    local upp = view.unitsPerPixel
+    local x0, y0, x1, y1
+    if clip.radius then
+        x0, y0 = view.lng - clip.radius * upp, view.lat - clip.radius * upp
+        x1, y1 = view.lng + clip.radius * upp, view.lat + clip.radius * upp
+    else
+        x0, y0 = view.lng - (view.centerX - clip.left) * upp, view.lat - (view.centerY - clip.top) * upp
+        x1, y1 = view.lng + (clip.right - view.centerX) * upp, view.lat + (clip.bottom - view.centerY) * upp
+    end
+
+    for typeId, routes in pairs(guide.shown_routes) do
+        if types[typeId] then
+            for _, route in ipairs(routes) do
+                if route.map == view.mapId then
+                    boundsOf(route)
+                    if route.maxX >= x0 and route.minX <= x1 and route.maxY >= y0 and route.minY <= y1 then
+                        local px, py
+                        for _, pt in ipairs(route.points) do
+                            local x = view.centerX + (pt.x - view.lng) / upp
+                            local y = view.centerY + (pt.y - view.lat) / upp
+                            if px then drawLine(px, py, x, y, ROUTE_COLOR, width, clip) end
+                            px, py = x, y
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local mapClip = {}
+
 function map.draw(view)
     openLook.ring = GetTheme().accent
     local half = map.MARKER / 2 * GetSetting("mapScale") / 100
@@ -400,7 +520,10 @@ function map.draw(view)
     local mouseX, mouseY = GetMousePosition()
     if guide.covers(mouseX, mouseY) then tapHalf = nil end
 
-    PushClipRect(view.left, view.top, view.panelLeft or view.right, view.bottom)
+    local right = view.panelLeft or view.right
+    PushClipRect(view.left, view.top, right, view.bottom)
+    mapClip.left, mapClip.top, mapClip.right, mapClip.bottom = view.left, view.top, right, view.bottom
+    map.drawRoutes(view, mapClip, map.ROUTE_WIDTH)
     -- the setting merges only once zoomed out from the game's closest zoom
     local merge = GetSetting("mergeClose") and view.unitsPerPixel * (view.bottom - view.top) >= MERGE_FROM
     if not merge then

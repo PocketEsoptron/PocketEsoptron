@@ -13,6 +13,7 @@ catalog.types = {}      -- every type in menu order
 catalog.typeOf = {}     -- type id -> type
 catalog.regions = {}    -- { id, name, map, left, top, right, bottom }
 catalog.regionOf = {}   -- region id -> region
+catalog.routes = {}
 
 -- type id -> map id -> { points = { ... }, cells = { [key] = { indexes } } }
 local loaded = {}
@@ -96,6 +97,35 @@ local function read()
         catalog.regions[#catalog.regions + 1] = entry
         catalog.regionOf[region.id] = entry
     end
+    -- Load routes from the application
+    for _, route in ipairs(GetRoutes() or {}) do
+        local points = {}
+        for _, pt in ipairs(route.points or {}) do
+            local unresolved = pt.x >= -1 and pt.x <= 1 and pt.y >= -1 and pt.y <= 1
+            if not unresolved then
+                points[#points + 1] = {
+                    x = pt.x,
+                    y = pt.y,
+                    markerId = pt.markerId,
+                    typ = pt.id
+                }
+            end
+        end
+        local firstCat = nil
+        if #points > 0 then
+            firstCat = points[1].typ
+        end
+        catalog.routes[#catalog.routes + 1] = {
+            map = route.map,
+            x = route.x,
+            y = route.y,
+            group = route.group,
+            floor = route.floor,
+            points = points,
+            category = firstCat
+        }
+    end
+    print("Read " .. #catalog.groups .. " groups, " .. #catalog.types .. " types, " .. #catalog.regions .. " regions, and " .. #catalog.routes .. " routes")
 end
 
 -- true when a new list came in since the last call, everything kept from the old one is gone then

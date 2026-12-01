@@ -36,6 +36,7 @@ namespace ItemFiles {
 	static const std::string APPSAMPLE = "https://game-data.lemonapi.com/gim/markers_all.v5.compressed.json";
 	static const std::string GAME_TABLES = "https://gitlab.com/Dimbreath/animegamedata2/-/raw/main/ExcelBinOutput/";
 	static const std::string TEXT_MAPS = "https://gitlab.com/Dimbreath/animegamedata2/-/raw/main/TextMap/";
+	static const std::string ROUTES_JSON = "https://cache-v2.lemonapi.com/markers/v2/public?app=gim&mapId=2&lang=en";
 	// a pack bigger than this unpacked isn't ours (today's is about 17 MB)
 	static constexpr size_t MAX_RAW_SIZE = 128u * 1024 * 1024;
 	// A week adds a few points and takes a few away. A map that loses more than
@@ -355,7 +356,7 @@ namespace ItemFiles {
 		fresh += ".new";
 		old += ".old";
 		if (!fs::exists(folder / "version.txt", ec) && !fs::exists(fresh, ec) && !fs::exists(old, ec)) return;
-		for (const char* name : { "tree.json", "areas.json", "positions", "icons", "built.txt", "version.txt" }) fs::remove_all(folder / name, ec);
+		for (const char* name : { "tree.json", "areas.json", "positions", "icons", "built.txt", "version.txt", "routes.json"}) fs::remove_all(folder / name, ec);
 		fs::remove_all(fresh, ec);
 		fs::remove_all(old, ec);
 		std::cout << "[items] removed the unpacked item files of an older build" << std::endl;
@@ -1053,6 +1054,28 @@ namespace ItemFiles {
 		return true;
 	}
 
+	bool pullRoutes(const fs::path& folder) {
+		Net::Response response;
+		if (!Net::get(ROUTES_JSON, response) || response.status != 200) {
+			std::cerr << "[items] routes didn't download" << std::endl;
+			return false;
+		}
+
+		json routes = json::parse(response.body, nullptr, false);
+		if (routes.is_discarded()) {
+			std::cerr << "[items] routes returned invalid JSON" << std::endl;
+			return false;
+		}
+
+		if (!Files::writeFile(folder / "routes.json", routes.dump())) {
+			std::cerr << "[items] couldn't write routes.json" << std::endl;
+			return false;
+		}
+
+		std::cout << "[items] routes downloaded" << std::endl;
+		return true;
+	}
+
 	int make(const fs::path& folder, bool allowDrop) {
 		// from scratch, so what HoYoLAB removed goes
 		fs::path items = folder / "items", kept = folder / "game-kept.txt";
@@ -1087,7 +1110,7 @@ namespace ItemFiles {
 		keepPublishedIcons(publishedRaw, downloadIcons(icons, items / "icons"), items);
 		// without appsample the pack would lose every pair for a week, so the published one stays
 		bool keptGame = false;
-		if (!pairWithAppsample(source) || !write(source, items) || !writeGame(publishedRaw, items, keptGame)) return 1;
+		if (!pairWithAppsample(source) || !write(source, items) || !writeGame(publishedRaw, items, keptGame) || !pullRoutes(items)) return 1;
 		if (keptGame && !Files::writeFile(kept, "a game table didn't download\n")) return 1;
 
 		std::string raw;
