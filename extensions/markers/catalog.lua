@@ -101,12 +101,15 @@ local function read()
     for _, route in ipairs(GetRoutes() or {}) do
         local points = {}
         for _, pt in ipairs(route.points or {}) do
-            points[#points + 1] = {
-                x = pt.x,
-                y = pt.y,
-                markerId = pt.markerId,
-                typ = pt.id
-            }
+            local unresolved = pt.x >= -1 and pt.x <= 1 and pt.y >= -1 and pt.y <= 1
+            if not unresolved then
+                points[#points + 1] = {
+                    x = pt.x,
+                    y = pt.y,
+                    markerId = pt.markerId,
+                    typ = pt.id
+                }
+            end
         end
         local firstCat = nil
         if #points > 0 then
