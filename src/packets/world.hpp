@@ -81,9 +81,12 @@ namespace World {
         const std::unordered_map<uint64_t, Monster>& Monsters() const { return m_monsters; }
         // the player is in another player's world; false while that isn't known
         bool IsGuest() const { return m_peer > 1; }
-        // whose world it was at ms is known: the player's avatar was heard by then and
-        // has been the same player's since
-        bool KnowsWorld(uint64_t ms) const { return m_peer && ms >= m_peerMs; }
+        // whose world it was at ms is known: the player's avatar was heard by then and has
+        // been the same player's since, and it moved in this scene. Until it moves it may
+        // be another one of the player's
+        bool KnowsWorld(uint64_t ms) const { return m_peer && ms >= m_peerMs && m_movedMs > m_sceneMs; }
+        // whose avatar the player's is was never heard
+        bool NeverHeardWorld() const { return !m_peer; }
         // when the group's enemies are back as the game last said, nullptr when it didn't
         const Learner::Respawn* RespawnOf(uint32_t group) const;
         // the last scene entry, 0 before the first
