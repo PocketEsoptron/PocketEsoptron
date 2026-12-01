@@ -173,8 +173,9 @@ namespace ItemFiles {
         std::map<int, MapCount>& counts);
 
     // One of the game's tables (AnimeGameData's GadgetExcelConfigData,
-    // GatherExcelConfigData or MaterialExcelConfigData) cut to what its game/
-    // file keeps, by that file's name. Empty when the table doesn't read.
+    // GatherExcelConfigData, MaterialExcelConfigData, InvestigationMonsterConfigData
+    // or MonsterTitleExcelConfigData) cut to what its game/ file keeps, by that
+    // file's name. Empty when the table doesn't read.
     extern std::string trimGameTable(const std::string& name, const std::string& table);
     // The trimmed materials with the English name of each item a gather point
     // gives or that grows back (Regrow): a rock's drop can give another than its
@@ -183,6 +184,11 @@ namespace ItemFiles {
     // split between them). As it was when a table doesn't read.
     extern std::string nameGrowingItems(const std::string& trimmed, const std::string& materials,
         const std::string& gathers, const std::vector<std::string>& textMaps);
+
+    // The trimmed kinds of enemy with their English names, from the whole
+    // InvestigationMonsterConfigData and the text maps. As it was when a table doesn't read.
+    extern std::string nameEnemies(const std::string& trimmed, const std::string& enemies,
+        const std::vector<std::string>& textMaps);
 
     extern bool pullRoutes(const std::filesystem::path& folder);
 

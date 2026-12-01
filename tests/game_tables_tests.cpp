@@ -66,6 +66,13 @@ TEST_CASE("The game's tables are cut to the fields game/ keeps", "[game_tables]"
     nlohmann::json materials = nlohmann::json::parse(ItemFiles::trimGameTable(GameTables::MATERIALS, table("MaterialExcelConfigData.json")));
     REQUIRE(materials.size() == 7);
     CHECK(materials[0] == nlohmann::json({ { "id", 100001 }, { "itemType", "ITEM_MATERIAL" }, { "materialType", "MATERIAL_NOTICE_ADD_HP" }, { "rank", 90000 } }));
+    nlohmann::json enemies = nlohmann::json::parse(ItemFiles::trimGameTable(GameTables::ENEMIES, table("InvestigationMonsterConfigData.json")));
+    REQUIRE(enemies.size() == 3);
+    CHECK(enemies[0] == nlohmann::json({ { "id", 1 }, { "monsterCategory", "Elite" }, { "monsterIdList", { 23030101, 23040101 } } }));
+    nlohmann::json titles = nlohmann::json::parse(ItemFiles::trimGameTable(GameTables::TITLES, table("MonsterTitleExcelConfigData.json")));
+    REQUIRE(titles.size() == 3);
+    CHECK(titles[1] == nlohmann::json({ { "titleID", 10001 } }));
+    CHECK(titles[2] == nlohmann::json({ { "titleID", 10611 }, { "isInverted", true } }));
     CHECK(ItemFiles::trimGameTable(GameTables::GADGETS, "not json").empty());
     CHECK(ItemFiles::trimGameTable("game/other.json", table("GadgetExcelConfigData.json")).empty());
 }
@@ -85,6 +92,29 @@ TEST_CASE("The items gather points give and the ones that grow back get their na
     CHECK(named[6]["id"] == 101009);
     // a text map that doesn't read leaves the table as it was
     CHECK(ItemFiles::nameGrowingItems(trimmed, materials, table("GatherExcelConfigData.json"), { "not json" }) == trimmed);
+}
+
+TEST_CASE("The handbook's enemies get their names from the text maps", "[game_tables]") {
+    std::string enemies = table("InvestigationMonsterConfigData.json");
+    std::string trimmed = ItemFiles::trimGameTable(GameTables::ENEMIES, enemies);
+    nlohmann::json named = nlohmann::json::parse(ItemFiles::nameEnemies(trimmed, enemies, { table("TextMapEN.json"), table("TextMap_MediumEN.json") }));
+    REQUIRE(named.size() == 3);
+    const char* names[] = { "Fatui Cicin Mage", "Fatui Skirmisher", "Electro Hypostasis" };
+    for (size_t i = 0; i < 3; i++)
+        CHECK(named[i].value("name", "") == names[i]);
+    CHECK(ItemFiles::nameEnemies(trimmed, enemies, { "not json" }) == trimmed);
+
+    GameTables::Tables game;
+    REQUIRE(game.read(GameTables::ENEMIES, named.dump()));
+    REQUIRE(game.read(GameTables::TITLES, ItemFiles::trimGameTable(GameTables::TITLES, table("MonsterTitleExcelConfigData.json"))));
+    REQUIRE(game.enemies().size() == 3);
+    CHECK(game.enemies()[0].name == "Fatui Cicin Mage");
+    CHECK(game.enemies()[0].monsters == std::vector<uint32_t>{ 23030101, 23040101 });
+    CHECK(game.enemies()[2].category == "Boss");
+    // 101 is a weekly boss's, 10001 is Ultra-Massive Cryo Slime, 10611 Expedition Returner
+    CHECK(!game.namesOne(101));
+    CHECK(game.namesOne(10001));
+    CHECK(!game.namesOne(10611));
 }
 
 TEST_CASE("A pack with game/ gives the tables, the ids and the formulas", "[game_tables]") {

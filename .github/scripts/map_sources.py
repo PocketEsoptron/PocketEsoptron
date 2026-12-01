@@ -31,7 +31,8 @@ API = "https://sg-public-api.hoyolab.com/common/map_user/ys_obc"
 STATIC_API = "https://sg-public-api-static.hoyolab.com/common/map_user/ys_obc"
 APPSAMPLE = "https://game-data.lemonapi.com/gim/markers_all.v5.compressed.json"
 GAME_TABLES = "https://gitlab.com/Dimbreath/animegamedata2/-/raw/main/ExcelBinOutput/"
-GAME_FILES = ["GadgetExcelConfigData.json", "GatherExcelConfigData.json", "MaterialExcelConfigData.json"]
+GAME_FILES = ["GadgetExcelConfigData.json", "GatherExcelConfigData.json", "MaterialExcelConfigData.json",
+              "InvestigationMonsterConfigData.json", "MonsterTitleExcelConfigData.json"]
 HEADERS = {"Origin": "https://act.hoyolab.com", "Referer": "https://act.hoyolab.com/", "User-Agent": "genshin-overlay"}
 PARTS = ["map", "items", "appsample", "game", "code"]
 

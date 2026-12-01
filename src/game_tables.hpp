@@ -12,6 +12,9 @@
 //   game/gathers.json            [{gadgetId, itemId, pointType, refreshId}], from GatherExcelConfigData
 //   game/materials.json          [{id, itemType, materialType, rank, name}], from MaterialExcelConfigData,
 //                                name (English) only for the items a gather point gives
+//   game/enemies.json            [{id, monsterCategory, monsterIdList, name}], from InvestigationMonsterConfigData,
+//                                the kinds of enemy in the game's handbook, name in English
+//   game/titles.json             [{titleID, isInverted}], from MonsterTitleExcelConfigData
 //   game/learned-messages.json   Learner::ToJson of the shipped ids
 //   game/scenes.json             [{map, xx, xz, x0, yx, yz, y0}], Scene::Formula
 //   game/links.json              [{gadget, type}], Links::KnownToJson of the shipped links
@@ -23,6 +26,8 @@ namespace GameTables {
 	inline const std::string GADGETS = "game/gadgets.json";
 	inline const std::string GATHERS = "game/gathers.json";
 	inline const std::string MATERIALS = "game/materials.json";
+	inline const std::string ENEMIES = "game/enemies.json";
+	inline const std::string TITLES = "game/titles.json";
 	inline const std::string LEARNED = "game/learned-messages.json";
 	inline const std::string SCENES = "game/scenes.json";
 	inline const std::string LINKS = "game/links.json";
@@ -48,6 +53,15 @@ namespace GameTables {
 		std::string_view name;
 	};
 
+	// a kind of enemy
+	struct Enemy {
+		// English, "Ruin Drake"; empty when the pack has none
+		std::string name;
+		// Common, Elite or Boss: the world bosses that cost resin
+		std::string category;
+		std::vector<uint32_t> monsters;
+	};
+
 	class Tables {
 	public:
 		bool gadget(uint32_t id, Gadget& out) const;
@@ -61,6 +75,10 @@ namespace GameTables {
 		size_t gadgetCount() const { return m_gadgets.size(); }
 		size_t gatherCount() const { return m_gathers.size(); }
 		size_t materialCount() const { return m_materials.size(); }
+		const std::vector<Enemy>& enemies() const { return m_enemies; }
+		// The title of one monster there's only one of, "Gator Raja": a Local Legend or
+		// a quest's. The ones that only describe it ("Expedition Returner") are inverted.
+		bool namesOne(uint32_t title) const;
 		// the refreshId any gather point of the item has, 0 when none does
 		uint32_t refreshOf(uint32_t item) const;
 		// the materials have their ranks, so Regrow can tell what grows back; a pack from before doesn't
@@ -89,6 +107,8 @@ namespace GameTables {
 		std::vector<GadgetRow> m_gadgets;      // by id
 		std::vector<Gather> m_gathers;         // by gadget
 		std::vector<MaterialRow> m_materials;  // by id
+		std::vector<Enemy> m_enemies;
+		std::vector<uint32_t> m_describing;    // the inverted titles, sorted
 		bool m_knowsRanks = false;
 		std::string m_names;                   // every jsonName, one after the other
 		std::vector<std::string> m_words{ std::string() };  // type names, once each; 0 is the empty one

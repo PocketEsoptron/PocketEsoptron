@@ -21,6 +21,12 @@ When they grow back (fandom wiki, Reset page): Apple and Iron Chunk at the next 
 server's clock, Crystal Chunk 72 h after the pickup, Quenepa Berry 48 h after it, Magical Crystal
 when the mining outcrops move at 6:00 on the server's clock; the Hydroculus never.
 
+- InvestigationMonsterConfigData.json (the handbook's enemies): 1 Fatui Cicin Mage (Elite), 5 Fatui
+  Skirmisher (Common), 6 Electro Hypostasis (Boss).
+- MonsterTitleExcelConfigData.json: 101, Howling Hurricane of Mondstadt, a weekly boss's; 10001,
+  Ultra-Massive Cryo Slime, an enemy's own name; 10611, Expedition Returner, what an enemy is (isInverted,
+  as is 101).
 - TextMapEN.json, TextMap_MediumEN.json (animegamedata2 main, TextMap, 2026-11-24): the first two entries of
   each, and the names of the seven materials above, all in the Medium map: Apple, Iron Chunk,
   Crystal Chunk, Quenepa Berry, Hydroculus, Magical Crystal Chunk, and Condessence Crystal (2026-11-25).
+  The three enemies' names are in the first map (2026-11-25).

@@ -1,0 +1,96 @@
+[
+    {
+        "cityId": 1,
+        "descTextMapHash": 2873961103,
+        "groupIdList": [
+            133001229,
+            133003412,
+            133004217,
+            133102520,
+            133103376,
+            133105009,
+            133105223,
+            133106094,
+            133008640,
+            133108039
+        ],
+        "icon": "UI_MonsterIcon_Fatuus_Summoner_01",
+        "id": 1,
+        "lockDescTextMapHash": 1425803254,
+        "mapMarkCreateCondition": {},
+        "mapMarkCreateType": "NerverCreate",
+        "monsterCategory": "Elite",
+        "monsterIdList": [
+            23030101,
+            23040101
+        ],
+        "nameTextMapHash": 2116056684,
+        "rewardPreviewId": 15503,
+        "wqAcceptHintTextMapHash": 474485553
+    },
+    {
+        "cityId": 1,
+        "descTextMapHash": 1364423303,
+        "groupIdList": [
+            133001233,
+            133001406,
+            133002421,
+            133102676,
+            133106124,
+            133106249,
+            133107116,
+            133101482,
+            133106474,
+            133106467
+        ],
+        "icon": "UI_MonsterIcon_Skirmisher_Male_Standard_Rifle_Fire_01",
+        "id": 5,
+        "lockDescTextMapHash": 1462432750,
+        "mapMarkCreateCondition": {},
+        "mapMarkCreateType": "NerverCreate",
+        "monsterCategory": "Common",
+        "monsterIdList": [
+            23010101,
+            23010201,
+            23010301,
+            23010401,
+            23010501,
+            23010601
+        ],
+        "nameTextMapHash": 1740952220,
+        "rewardPreviewId": 16007,
+        "wqAcceptHintTextMapHash": 1313685025,
+        "GNNIFNDDFIB": 2052
+    },
+    {
+        "cityId": 1,
+        "descTextMapHash": 622147399,
+        "groupIdList": [
+            133001313
+        ],
+        "icon": "UI_MonsterIcon_Effigy_Electric",
+        "id": 6,
+        "lockDescTextMapHash": 4000482846,
+        "mapMarkCreateCondition": {
+            "conditionParam": 20,
+            "conditionType": "PlayerLevelGE"
+        },
+        "mapMarkCreateType": "ExtraConditions",
+        "monsterCategory": "Boss",
+        "monsterIdList": [
+            20040101
+        ],
+        "nameTextMapHash": 2296454724,
+        "rewardPreviewId": 15100,
+        "wqAcceptHintTextMapHash": 2791231001,
+        "GDIMDIJFBOB": 40,
+        "OBACHOFAKNL": 40,
+        "GNNIFNDDFIB": 2036,
+        "IMPEBDCMOHN": 77010003,
+        "BNEGFOBJHDD": [
+            1335.34,
+            302.68,
+            -1864.05
+        ]
+    }
+]

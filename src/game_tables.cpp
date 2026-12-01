@@ -41,7 +41,7 @@ namespace GameTables {
 			links = data;
 			return true;
 		}
-		if (name != GADGETS && name != GATHERS && name != MATERIALS) return false;
+		if (name != GADGETS && name != GATHERS && name != MATERIALS && name != ENEMIES && name != TITLES) return false;
 		json rows = json::parse(data, nullptr, false);
 		if (!rows.is_array()) return false;
 		if (name == GADGETS) {
@@ -73,6 +73,28 @@ namespace GameTables {
 			}
 			std::stable_sort(m_gathers.begin(), m_gathers.end(), [](const Gather& a, const Gather& b) { return a.gadget < b.gadget; });
 			m_gathers.shrink_to_fit();
+		} else if (name == ENEMIES) {
+			m_enemies.clear();
+			for (const json& row : rows) {
+				if (!row.is_object()) continue;
+				Enemy e{ text(row, "name"), text(row, "monsterCategory"), {} };
+				auto monsters = row.find("monsterIdList");
+				if (monsters != row.end() && monsters->is_array())
+					for (const json& m : *monsters)
+						if (m.is_number_unsigned() && m.get<uint64_t>() <= std::numeric_limits<uint32_t>::max())
+							e.monsters.push_back(m.get<uint32_t>());
+				if (!e.monsters.empty()) m_enemies.push_back(std::move(e));
+			}
+			m_enemies.shrink_to_fit();
+		} else if (name == TITLES) {
+			m_describing.clear();
+			for (const json& row : rows) {
+				uint32_t title = 0;
+				if (row.is_object() && id(row, "titleID", title) && row.contains("isInverted") && row["isInverted"] == true)
+					m_describing.push_back(title);
+			}
+			std::sort(m_describing.begin(), m_describing.end());
+			m_describing.shrink_to_fit();
 		} else {
 			m_materials.clear();
 			m_knowsRanks = false;
@@ -119,6 +141,11 @@ namespace GameTables {
 		return true;
 	}
 
+	bool Tables::namesOne(uint32_t title) const {
+		// below are the names of kinds and of weekly bosses
+		return title >= 10000 && !std::binary_search(m_describing.begin(), m_describing.end(), title);
+	}
+
 	uint32_t Tables::refreshOf(uint32_t item) const {
 		for (const Gather& g : m_gathers)
 			if (g.item == item && g.refresh)
@@ -135,6 +162,9 @@ namespace GameTables {
 	size_t Tables::bytes() const {
 		size_t words = 0;
 		for (const std::string& w : m_words) words += sizeof(std::string) + w.capacity();
+		for (const Enemy& e : m_enemies)
+			words += sizeof(Enemy) + e.name.capacity() + e.category.capacity() + e.monsters.capacity() * sizeof(uint32_t);
+		words += m_describing.capacity() * sizeof(uint32_t);
 		return m_gadgets.capacity() * sizeof(GadgetRow) + m_gathers.capacity() * sizeof(Gather)
 			+ m_materials.capacity() * sizeof(MaterialRow) + m_names.capacity() + words + learned.capacity() + scenes.capacity()
 			+ links.capacity();

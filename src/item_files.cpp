@@ -898,6 +898,8 @@ namespace ItemFiles {
 		if (name == GameTables::GADGETS) keys = { "id", "type", "jsonName" };
 		else if (name == GameTables::GATHERS) keys = { "gadgetId", "itemId", "pointType", "refreshId" };
 		else if (name == GameTables::MATERIALS) keys = { "id", "itemType", "materialType", "rank" };
+		else if (name == GameTables::ENEMIES) keys = { "id", "monsterCategory", "monsterIdList" };
+		else if (name == GameTables::TITLES) keys = { "titleID", "isInverted" };
 		else return std::string();
 		ordered out = ordered::array();
 		for (const json& row : rows) {
@@ -910,32 +912,14 @@ namespace ItemFiles {
 		return out.dump();
 	}
 
-	std::string nameGrowingItems(const std::string& trimmed, const std::string& materials,
-		const std::string& gathers, const std::vector<std::string>& textMaps) {
-		json materialRows = json::parse(materials, nullptr, false);
+	// the rows with the name each id's hash (as the text maps write it) has; as they were
+	// when a map doesn't read
+	static std::string nameRows(const std::string& trimmed, const std::map<uint64_t, std::string>& hashOf,
+		const std::vector<std::string>& textMaps) {
 		ordered out = ordered::parse(trimmed, nullptr, false);
-		GameTables::Tables tables;
-		if (!materialRows.is_array() || !out.is_array() || !tables.read(GameTables::GATHERS, gathers)
-			|| !tables.read(GameTables::MATERIALS, trimmed))
-			return trimmed;
-		std::set<uint64_t> items;
-		for (const GameTables::Gather& gather : tables.allGathers())
-			items.insert(gather.item);
-		for (const json& row : out)
-			if (row.is_object() && row.contains("id") && row["id"].is_number_unsigned()
-				&& Regrow::Of(uint32_t(row["id"].get<uint64_t>()), tables).grows())
-				items.insert(row["id"].get<uint64_t>());
-		// item -> its name's hash, as the text maps write it
-		std::map<uint64_t, std::string> hashOf;
+		if (!out.is_array()) return trimmed;
 		std::set<std::string> wanted;
-		for (const json& row : materialRows) {
-			if (!row.is_object() || !row.contains("id") || !row["id"].is_number_unsigned() || !items.count(row["id"].get<uint64_t>())) continue;
-			auto hash = row.find("nameTextMapHash");
-			if (hash == row.end() || !hash->is_number()) continue;
-			std::string key = hash->dump();
-			hashOf[row["id"].get<uint64_t>()] = key;
-			wanted.insert(key);
-		}
+		for (const auto& [id, hash] : hashOf) wanted.insert(hash);
 		std::map<std::string, std::string> names;
 		for (const std::string& textMap : textMaps) {
 			// only the wanted names are kept while it's read, the maps are tens of MB
@@ -953,6 +937,44 @@ namespace ItemFiles {
 			if (name != names.end()) row["name"] = name->second;
 		}
 		return out.dump();
+	}
+
+	std::string nameEnemies(const std::string& trimmed, const std::string& enemies, const std::vector<std::string>& textMaps) {
+		json rows = json::parse(enemies, nullptr, false);
+		if (!rows.is_array()) return trimmed;
+		std::map<uint64_t, std::string> hashOf;
+		for (const json& row : rows) {
+			if (!row.is_object() || !row.contains("id") || !row["id"].is_number_unsigned()) continue;
+			auto hash = row.find("nameTextMapHash");
+			if (hash != row.end() && hash->is_number()) hashOf[row["id"].get<uint64_t>()] = hash->dump();
+		}
+		return nameRows(trimmed, hashOf, textMaps);
+	}
+
+	std::string nameGrowingItems(const std::string& trimmed, const std::string& materials,
+		const std::string& gathers, const std::vector<std::string>& textMaps) {
+		json materialRows = json::parse(materials, nullptr, false);
+		json out = json::parse(trimmed, nullptr, false);
+		GameTables::Tables tables;
+		if (!materialRows.is_array() || !out.is_array() || !tables.read(GameTables::GATHERS, gathers)
+			|| !tables.read(GameTables::MATERIALS, trimmed))
+			return trimmed;
+		std::set<uint64_t> items;
+		for (const GameTables::Gather& gather : tables.allGathers())
+			items.insert(gather.item);
+		for (const json& row : out)
+			if (row.is_object() && row.contains("id") && row["id"].is_number_unsigned()
+				&& Regrow::Of(uint32_t(row["id"].get<uint64_t>()), tables).grows())
+				items.insert(row["id"].get<uint64_t>());
+		// item -> its name's hash, as the text maps write it
+		std::map<uint64_t, std::string> hashOf;
+		for (const json& row : materialRows) {
+			if (!row.is_object() || !row.contains("id") || !row["id"].is_number_unsigned() || !items.count(row["id"].get<uint64_t>())) continue;
+			auto hash = row.find("nameTextMapHash");
+			if (hash == row.end() || !hash->is_number()) continue;
+			hashOf[row["id"].get<uint64_t>()] = hash->dump();
+		}
+		return nameRows(trimmed, hashOf, textMaps);
 	}
 
 	// the fresh rows with the names the published rows have, by id
@@ -983,17 +1005,16 @@ namespace ItemFiles {
 				return true;
 			});
 		const std::pair<std::string, std::string> tables[] = { { GameTables::GADGETS, "GadgetExcelConfigData.json" },
-			{ GameTables::GATHERS, "GatherExcelConfigData.json" }, { GameTables::MATERIALS, "MaterialExcelConfigData.json" } };
+			{ GameTables::GATHERS, "GatherExcelConfigData.json" }, { GameTables::MATERIALS, "MaterialExcelConfigData.json" },
+			{ GameTables::ENEMIES, "InvestigationMonsterConfigData.json" }, { GameTables::TITLES, "MonsterTitleExcelConfigData.json" } };
 		std::string gathers;
-		for (const auto& [name, source] : tables) {
-			Net::Response response;
-			std::string trimmed;
-			if (Net::get(GAME_TABLES + source, response) && response.status == 200) trimmed = trimGameTable(name, response.body);
-			if (name == GameTables::GATHERS && !trimmed.empty()) gathers = trimmed;
-			if (name == GameTables::MATERIALS && !trimmed.empty() && trimmed != "[]") {
-				std::vector<std::string> textMaps;
-				if (gathers.empty()) std::cerr << "[items] the gathers didn't come, nothing to name" << std::endl;
-				else for (const char* map : { "TextMapEN.json", "TextMap_MediumEN.json" }) {
+		// downloaded for the first table that has names
+		std::vector<std::string> textMaps;
+		bool askedTextMaps = false;
+		auto getTextMaps = [&]() {
+			if (!askedTextMaps) {
+				askedTextMaps = true;
+				for (const char* map : { "TextMapEN.json", "TextMap_MediumEN.json" }) {
 					Net::Response text;
 					if (!Net::get(TEXT_MAPS + map, text) || text.status != 200) {
 						std::cerr << "[items] " << map << " didn't come" << std::endl;
@@ -1001,11 +1022,32 @@ namespace ItemFiles {
 					}
 					textMaps.push_back(std::move(text.body));
 				}
-				// names that didn't come are tried again on the next run, like a table
-				if (textMaps.size() != 2) kept = true;
-				std::string named = textMaps.size() == 2 ? nameGrowingItems(trimmed, response.body, gathers, textMaps) : trimmed;
+			}
+			// names that didn't come are tried again on the next run, like a table
+			if (textMaps.size() != 2) kept = true;
+			return textMaps.size() == 2;
+		};
+		for (const auto& [name, source] : tables) {
+			Net::Response response;
+			std::string trimmed;
+			if (Net::get(GAME_TABLES + source, response) && response.status == 200) trimmed = trimGameTable(name, response.body);
+			if (name == GameTables::GATHERS && !trimmed.empty()) gathers = trimmed;
+			if (name == GameTables::MATERIALS && !trimmed.empty() && trimmed != "[]") {
+				if (gathers.empty()) {
+					std::cerr << "[items] the gathers didn't come, nothing to name" << std::endl;
+					kept = true;
+				}
+				std::string named = !gathers.empty() && getTextMaps() ? nameGrowingItems(trimmed, response.body, gathers, textMaps) : trimmed;
 				if (named == trimmed) {
 					std::cerr << "[items] the items have no names, the published ones are kept" << std::endl;
+					named = keepNames(trimmed, published[name]);
+				}
+				trimmed = named;
+			}
+			if (name == GameTables::ENEMIES && !trimmed.empty() && trimmed != "[]") {
+				std::string named = getTextMaps() ? nameEnemies(trimmed, response.body, textMaps) : trimmed;
+				if (named == trimmed) {
+					std::cerr << "[items] the enemies have no names, the published ones are kept" << std::endl;
 					named = keepNames(trimmed, published[name]);
 				}
 				trimmed = named;
