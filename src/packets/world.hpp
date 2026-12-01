@@ -84,6 +84,8 @@ namespace World {
         // whose world it was at ms is known: the player's avatar was heard by then and
         // has been the same player's since
         bool KnowsWorld(uint64_t ms) const { return m_peer && ms >= m_peerMs; }
+        // when the group's enemies are back as the game last said, nullptr when it didn't
+        const Learner::Respawn* RespawnOf(uint32_t group) const;
         // the last scene entry, 0 before the first
         uint64_t SceneMs() const { return m_sceneMs; }
         // about what it holds in memory
@@ -111,6 +113,7 @@ namespace World {
         // avatar: whose it is and since when, the entity the player moves, whose that
         // was and since when
         std::unordered_map<uint64_t, std::pair<uint32_t, uint64_t>> m_peers;
+        std::unordered_map<uint32_t, Learner::Respawn> m_respawns;
         uint64_t m_avatar = 0;
         uint32_t m_peer = 0;
         uint64_t m_peerMs = 0;

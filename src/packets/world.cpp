@@ -12,6 +12,7 @@ namespace World {
     static constexpr size_t PAST_CAP = 5000;
     static constexpr size_t MONSTERS_CAP = 5000;
     static constexpr size_t AVATARS_CAP = 1000;
+    static constexpr size_t RESPAWNS_CAP = 20000;
     // as long as the learner holds a message for its kind to be learned
     static constexpr uint64_t PAST_MS = 10 * 60 * 1000;
     // metres between two moves that only a teleport covers (moves come several times a second)
@@ -32,13 +33,19 @@ namespace World {
         return p == m_placed.end() ? nullptr : Find(p->second);
     }
 
+    const Learner::Respawn* World::RespawnOf(uint32_t group) const {
+        auto r = m_respawns.find(group);
+        return r == m_respawns.end() ? nullptr : &r->second;
+    }
+
     size_t World::Bytes() const {
         // the nodes and the buckets, roughly what the standard maps cost on MSVC
         return m_objects.size() * (sizeof(Object) + 40) + m_objects.bucket_count() * 8
              + m_placed.size() * 48 + m_goneAt.size() * 32 + m_goneAt.bucket_count() * 8
              + m_past.size() * (sizeof(Object) + 48)
              + m_monsters.size() * (sizeof(Monster) + 40) + m_monsters.bucket_count() * 8
-             + m_peers.size() * 40 + m_peers.bucket_count() * 8;
+             + m_peers.size() * 40 + m_peers.bucket_count() * 8
+             + m_respawns.size() * 48 + m_respawns.bucket_count() * 8;
     }
 
     // news older than what we know of the entity, or than its leaving or the scene entry
@@ -339,6 +346,12 @@ namespace World {
             out.push_back(ev);
             break;
         }
+        case Kind::EnemiesBack:
+            // the player's own in any world, one killed in another player's isn't found
+            for (const Learner::Respawn& r : in.respawns)
+                if (m_respawns.count(r.group) || m_respawns.size() < RESPAWNS_CAP)
+                    m_respawns[r.group] = r;
+            break;
         default:
             break;
         }

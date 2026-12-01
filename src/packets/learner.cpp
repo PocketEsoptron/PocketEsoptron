@@ -15,8 +15,13 @@ namespace Learner {
     static constexpr size_t MAX_CANDIDATES = 20000, MAX_HITS = 1000;
     // a scene entry to the player's first move there, the loading screen in between
     static constexpr int64_t ARRIVE_MS = 15000;
+    // an enemies back message with fewer rows isn't taken for one: another message has
+    // the same rows, a few at a time
+    static constexpr size_t MANY_ROWS = 20;
+    // the two times enemies take to come back
+    static constexpr uint64_t HALF_DAY = 12 * 3600, DAY = 24 * 3600;
 
-    static const char* CODES[KINDS] = { "objects_near", "item_got", "state_changed", "object_gone", "interact", "interact_answer", "chest_opened", "player_moved", "scene_changed" };
+    static const char* CODES[KINDS] = { "objects_near", "item_got", "state_changed", "object_gone", "interact", "interact_answer", "chest_opened", "player_moved", "scene_changed", "enemies_back" };
 
     const char* KindCode(Kind kind) {
         return kind < Kind::Count ? CODES[int(kind)] : "";
@@ -39,6 +44,8 @@ namespace Learner {
     static bool isGadget(uint64_t v) { return v >= 70000000 && v <= 79999999; }
     static bool isMonster(uint64_t v) { return v >= 20000000 && v <= 29999999; }
     static bool isItem(uint64_t v) { return v >= 100 && v <= 999999; }
+    static bool isGroup(uint64_t v) { return v >= 100000000 && v < 1000000000; }
+    static bool isUnixTime(uint64_t v) { return v >= 1600000000 && v < 4000000000; }
     // GadgetState: default, chests, gears, crystals
     static bool isState(uint64_t v) {
         static const uint64_t states[] = { 0, 101, 102, 103, 104, 105, 106, 201, 202, 203, 204, 301, 302, 303 };
@@ -158,6 +165,7 @@ namespace Learner {
         v71[Kind::ChestOpened] = { 28616, { 12, 11 } };
         v71[Kind::PlayerMoved] = { 2246, { 8, 6, 9, 15, 1, 2 } };
         v71[Kind::SceneChanged] = { 9582, { 8 } };
+        v71[Kind::EnemiesBack] = { 29068, { 1, 1511, 12, 10, 14, 8, 4 } };
         LearnedSet& v72 = known["7.2.0"];
         v72[Kind::ObjectsNear] = { 4469, { 2, 2, 4, 13, 1, 2, 3 } };
         v72[Kind::ItemGot] = { 5662, { 5, 9, 1, 2 } };
@@ -168,6 +176,7 @@ namespace Learner {
         v72[Kind::ChestOpened] = { 22094, { 1, 7 } };
         v72[Kind::PlayerMoved] = { 24007, { 12, 14, 14, 8, 1, 2 } };
         v72[Kind::SceneChanged] = { 27748, { 14 } };
+        v72[Kind::EnemiesBack] = { 22631, { 5, 1898, 15, 5, 15, 7, 13 } };
         return known;
     }
 
@@ -547,9 +556,57 @@ namespace Learner {
                     m_pendingScene.push_back({ t, number, pos, m_id });
             return false;
         }
+        case Kind::EnemiesBack:
+            return findEnemiesBack(fs, sig);
         default:
             return false;
         }
+    }
+
+    // entries with rows, each a part with a monster and its group, when it's back and how long
+    // it takes: the shape most of them have
+    bool Learner::findEnemiesBack(const Fields& fs, Sig& sig) {
+        std::map<Sig, size_t> sigs;
+        Fields entry, row, part;
+        // the only field of the part that fits, 0 when none or more do
+        auto only = [](const Fields& in, auto fits) {
+            uint32_t number = 0;
+            for (const Messages::Field& f : in) {
+                if (f.wire != 0 || !fits(f.value))
+                    continue;
+                if (number)
+                    return 0u;
+                number = f.number;
+            }
+            return number;
+        };
+        for (const Messages::Field& f : fs) {
+            if (f.wire != 2 || !sub(f.bytes, entry))
+                continue;
+            for (const Messages::Field& r : entry) {
+                if (r.wire != 2 || !sub(r.bytes, row))
+                    continue;
+                uint32_t at = only(row, isUnixTime);
+                uint32_t interval = only(row, [](uint64_t v) { return v == HALF_DAY || v == DAY; });
+                if (!at || !interval)
+                    continue;
+                for (const Messages::Field& p : row) {
+                    if (p.wire != 2 || !sub(p.bytes, part))
+                        continue;
+                    uint32_t monster = only(part, isMonster), group = only(part, isGroup);
+                    if (monster && group) {
+                        sigs[{ f.number, r.number, p.number, monster, group, at, interval }]++;
+                        break;
+                    }
+                }
+            }
+        }
+        for (auto& [s, rows] : sigs)
+            if (rows >= MANY_ROWS) {
+                sig = s;
+                return true;
+            }
+        return false;
     }
 
     bool Learner::findObjects(const Fields& fs, Sig& sig) {
@@ -896,6 +953,34 @@ namespace Learner {
                 return Read::Contradiction;
             return Read::Event;
         }
+        case Kind::EnemiesBack: {
+            if (sig.size() != 7)
+                return Read::Contradiction;
+            int known = 0, unknown = 0;
+            Fields entry, row, part;
+            for (const Messages::Field& f : fs) {
+                if (f.number != sig[0] || f.wire != 2 || !sub(f.bytes, entry))
+                    continue;
+                for (const Messages::Field& r : entry) {
+                    if (r.number != sig[1] || r.wire != 2 || !sub(r.bytes, row))
+                        continue;
+                    const Messages::Field* p = one(row, sig[2], 2);
+                    // a row without a time hasn't been killed
+                    if (!p || !sub(p->bytes, part) || !one(row, sig[5]) || !one(row, sig[6]))
+                        continue;
+                    uint64_t group = valueOr0(part, sig[4]), at = valueOr0(row, sig[5]), interval = valueOr0(row, sig[6]);
+                    if (!isMonster(valueOr0(part, sig[3])) || !isGroup(group) || !isUnixTime(at) || !interval || interval > 30 * DAY) {
+                        unknown++;
+                        continue;
+                    }
+                    known++;
+                    ev.respawns.push_back({ uint32_t(group), int64_t(at), int64_t(interval) });
+                }
+            }
+            if (unknown > known)
+                m_miss = true;
+            return ev.respawns.empty() && !unknown ? Read::Empty : Read::Event;
+        }
         default:
             return Read::Contradiction;
         }
@@ -949,7 +1034,7 @@ namespace Learner {
     void Learner::hold(const Messages::Message& message) {
         bool waiting = false;
         for (int k = 0; k < KINDS; k++)
-            if (Kind(k) != Kind::SceneChanged && !m_learned.count(Kind(k)))
+            if (Kind(k) != Kind::SceneChanged && Kind(k) != Kind::EnemiesBack && !m_learned.count(Kind(k)))
                 waiting = true;
         if (!waiting) {
             m_held.clear();

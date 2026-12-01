@@ -42,6 +42,7 @@ namespace {
             { Kind::ChestOpened, { 28616, { 12, 11 } } },
             { Kind::PlayerMoved, { 2246, { 8, 6, 9, 15, 1, 2 } } },
             { Kind::SceneChanged, { 9582, { 8 } } },
+            { Kind::EnemiesBack, { 29068, { 1, 1511, 12, 10, 14, 8, 4 } } },
         };
     }
 
@@ -100,8 +101,10 @@ TEST_CASE("The learner reads 7.2's version from the login and finds its objects 
 TEST_CASE("The build ships the 7.2 ids a PC learned in play", "[learner]") {
     Learner::Known learned;
     REQUIRE(Learner::FromJson(Files::readText(DATA / "7.2-learned.json"), learned));
-    REQUIRE(learned.at("7.2.0").size() == size_t(Learner::KINDS));
-    CHECK(Learner::Shipped().at("7.2.0") == learned.at("7.2.0"));
+    // enemies back wasn't a kind yet
+    Learner::LearnedSet shipped = Learner::Shipped().at("7.2.0");
+    REQUIRE(shipped.erase(Kind::EnemiesBack) == 1);
+    CHECK(shipped == learned.at("7.2.0"));
 }
 
 TEST_CASE("Messages before a kind is learned are read once it is, and nothing comes out before", "[learner]") {
@@ -219,6 +222,7 @@ TEST_CASE("The learner finds nothing wrong on any recording, with nothing known"
         { Kind::ChestOpened, { 22094, { 1, 7 } } },
         { Kind::PlayerMoved, { 24007, { 12, 14, 14, 8, 1, 2 } } },
         { Kind::SceneChanged, { 27748, { 14 } } },
+        { Kind::EnemiesBack, { 22631, { 5, 1898, 15, 5, 15, 7, 13 } } },
     };
     // one learner over all of 7.1 in a row, as on a PC that plays on
     Learner::Learner carried;

@@ -19,7 +19,7 @@
 // messages before that wait up to 10 minutes and are read once it is learned.
 
 namespace Learner {
-    enum class Kind { ObjectsNear, ItemGot, StateChanged, ObjectGone, Interact, InteractAnswer, ChestOpened, PlayerMoved, SceneChanged, Count };
+    enum class Kind { ObjectsNear, ItemGot, StateChanged, ObjectGone, Interact, InteractAnswer, ChestOpened, PlayerMoved, SceneChanged, EnemiesBack, Count };
     inline constexpr int KINDS = int(Kind::Count);
 
     // objects_near and so on, the names in the learned file
@@ -73,6 +73,13 @@ namespace Learner {
         uint32_t peer = 0;
     };
 
+    // when the enemies of a group are back, from the list the adventurer's handbook finds them by
+    struct Respawn {
+        uint32_t group = 0;
+        // Unix seconds, and how long they take in seconds
+        int64_t at = 0, interval = 0;
+    };
+
     struct Event {
         Kind kind = Kind::Count;
         uint64_t ms = 0;
@@ -95,6 +102,8 @@ namespace Learner {
         std::vector<std::pair<uint32_t, uint32_t>> items;
         // player moved, scene changed
         Vec3 pos;
+        // enemies back
+        std::vector<Respawn> respawns;
     };
 
     // the ids the build ships, found on the test recordings
@@ -177,6 +186,7 @@ namespace Learner {
         Read read(Kind kind, uint64_t ms, const Fields& fs, const Sig& sig, Event& ev, std::vector<Fields>& raws);
         bool findObjects(const Fields& fs, Sig& sig);
         bool entrySig(const Fields& e, bool hasEntity, uint32_t entity, Sig& out);
+        bool findEnemiesBack(const Fields& fs, Sig& sig);
         bool findInteract(uint64_t ms, const Fields& fs, bool answer, Sig& sig);
         void playerParts(const Fields& fs, bool learned, std::vector<Found>& out);
         void nodes(const Fields& fs, Sig& path, int depth, bool learned, std::vector<Found>& out);
