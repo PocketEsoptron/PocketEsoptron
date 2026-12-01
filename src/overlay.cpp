@@ -2,6 +2,7 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include "overlay.hpp"
+#include "overlay_window.hpp"
 #include "accounts.hpp"
 #include "notices.hpp"
 #include "controls.hpp"
@@ -231,19 +232,9 @@ namespace Overlay {
         Overlay::mainMonitor = glfwGetPrimaryMonitor();
         Overlay::monitorVideoMode = glfwGetVideoMode(Overlay::mainMonitor);
 
-        // borderless, transparent, always on top, and click-through until the menu opens
         const char* glsl_version = "#version 130";
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-        glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
-        glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
-        glfwWindowHint(GLFW_FLOATING, GLFW_TRUE);
-        glfwWindowHint(GLFW_MOUSE_PASSTHROUGH, GLFW_TRUE);
-        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
-        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-
         // 1px shorter than the monitor, otherwise Windows treats it as a fullscreen app
-        Overlay::Window = glfwCreateWindow(Overlay::monitorVideoMode->width, Overlay::monitorVideoMode->height - 1, "Pocket Esoptron", NULL, NULL);
+        Overlay::Window = OverlayWindow::Create(Overlay::monitorVideoMode->width, Overlay::monitorVideoMode->height - 1, "Pocket Esoptron");
         if (!Overlay::Window) {
             std::cerr << "Failed to create the overlay window" << std::endl;
             return false;
@@ -263,15 +254,11 @@ namespace Overlay {
         glfwShowWindow(Overlay::Window);
         FileDialogs::giveFocusBack = []() { GiveFocusToGame(); };
 
-        glfwMakeContextCurrent(Overlay::Window);
-        // No vsync from the driver, its wait for the screen spun a whole core
-        // the entire time we draw. DwmFlush after each frame waits instead.
-        glfwSwapInterval(0);
-
         if (glewInit() != GLEW_OK) {
             std::cerr << "Failed to initialize GLEW" << std::endl;
             return false;
         }
+        if (!OverlayWindow::StartDrawing()) return false;
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -321,7 +308,7 @@ namespace Overlay {
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
 
-        glfwDestroyWindow(Overlay::Window);
+        OverlayWindow::Destroy();
         glfwTerminate();
     }
 
@@ -450,7 +437,7 @@ namespace Overlay {
             Overlay::IO->WantCaptureMouse);
         if (capture == mouseCaptured) return;
         mouseCaptured = capture;
-        glfwSetWindowAttrib(Overlay::Window, GLFW_MOUSE_PASSTHROUGH, capture ? GLFW_FALSE : GLFW_TRUE);
+        OverlayWindow::SetClickThrough(!capture);
         // changing the window style can drop it below the game
         keepOnTop(true);
     }
@@ -2068,9 +2055,8 @@ namespace Overlay {
                 updateTyping(false);
                 if (drewLastFrame) {
                     // an empty frame so the last one doesn't stay on screen
-                    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-                    glClear(GL_COLOR_BUFFER_BIT);
-                    glfwSwapBuffers(Overlay::Window);
+                    OverlayWindow::BeginFrame();
+                    OverlayWindow::EndFrame();
                     drewLastFrame = false;
                 }
                 // The map is open but hidden or not found yet: nothing to draw,
@@ -2118,16 +2104,14 @@ namespace Overlay {
 
             int width = 0, height = 0;
             glfwGetFramebufferSize(Overlay::Window, &width, &height);
+            OverlayWindow::BeginFrame();
             glViewport(0, 0, width, height);
-            // clear to fully transparent so only the UI is visible
-            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
 
             if (sketch) sketched = drawSketch(ImGui::GetDrawData(), height);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             for (ImDrawList* list : added) IM_DELETE(list);
             if (menuSteady) takeMenuPicture(height, !menuOpen);
-            glfwSwapBuffers(Overlay::Window);
+            OverlayWindow::EndFrame();
             // sleeps until Windows put the frame on screen, once per refresh,
             // or until the map's next answer is there
             // the player's spot changes 20 times a second

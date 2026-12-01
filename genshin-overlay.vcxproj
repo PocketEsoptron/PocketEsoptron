@@ -61,7 +61,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
-      <AdditionalDependencies>opengl32.lib;gdi32.lib;dwmapi.lib;d3d11.lib;windowsapp.lib;winhttp.lib;bcrypt.lib;advapi32.lib;psapi.lib;user32.lib;shell32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opengl32.lib;gdi32.lib;dwmapi.lib;d3d11.lib;dxgi.lib;dcomp.lib;windowsapp.lib;winhttp.lib;bcrypt.lib;advapi32.lib;psapi.lib;user32.lib;shell32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>xcopy /E /I /Y /Q "$(MSBuildProjectDirectory)\extensions" "$(OutDir)extensions" &gt;nul
@@ -192,6 +192,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClCompile Include="src\npcap_download.cpp" />
     <ClCompile Include="src\update_check.cpp" />
     <ClCompile Include="src\overlay.cpp" />
+    <ClCompile Include="src\overlay_window.cpp" />
     <ClCompile Include="src\point_guides.cpp" />
     <ClCompile Include="src\packets\frames.cpp" />
     <ClCompile Include="src\game_server.cpp" />
@@ -263,6 +264,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClInclude Include="src\net.hpp" />
     <ClInclude Include="src\net_stop.hpp" />
     <ClInclude Include="src\overlay.hpp" />
+    <ClInclude Include="src\overlay_window.hpp" />
     <ClInclude Include="src\point_guides.hpp" />
     <ClInclude Include="src\packets\frames.hpp" />
     <ClInclude Include="src\game_server.hpp" />
