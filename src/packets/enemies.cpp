@@ -19,6 +19,13 @@ namespace Enemies {
         { 240103, "Ruin Grader" },
     };
 
+    // families the handbook hasn't, elites both
+    static const std::map<uint32_t, std::string> MISSING = {
+        { 200201, "Eye of the Storm" },
+        { 220201, "Abyss Herald" },
+        { 220202, "Abyss Herald" },
+    };
+
     Kinds::Kinds(const ItemCatalog::Catalog& catalog) : m_tables(&catalog.game) {
         std::map<std::string, int> types;
         for (const ItemCatalog::TypeGroup& group : catalog.groups)
@@ -46,11 +53,29 @@ namespace Enemies {
                 auto [family, first] = m_byFamily.emplace(monster / 100, type);
                 if (!first && family->second != type)
                     family->second = 0;
+                if (kind.category == "Elite") {
+                    m_elite.insert(monster);
+                    m_eliteFamilies.insert(monster / 100);
+                }
             }
         }
+        if (m_byMonster.empty())
+            return;
+        for (const auto& [family, name] : MISSING)
+            if (m_byFamily.emplace(family, typeOf(name)).second)
+                m_eliteFamilies.insert(family);
         for (const auto& [monster, type] : m_byMonster)
             if (type)
                 m_types.insert(type);
+        for (const auto& [family, name] : MISSING)
+            if (int type = m_byFamily.at(family))
+                m_types.insert(type);
+    }
+
+    bool Kinds::IsElite(const Learner::Monster& monster) const {
+        if (m_byMonster.count(monster.id))
+            return m_elite.count(monster.id) > 0;
+        return m_eliteFamilies.count(monster.id / 100) > 0;
     }
 
     int Kinds::TypeOf(const Learner::Monster& monster) const {

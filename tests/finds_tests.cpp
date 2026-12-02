@@ -878,6 +878,10 @@ TEST_CASE("The enemies' kinds are the handbook's, without the bosses", "[finds]"
     // the Ruin Grader, with the Ruin Guard in the handbook
     CHECK(typeOf(24010301) == 150);
     CHECK(typeOf(24010304) == 150);
+    // not in the handbook: Eye of the Storm, the Hydro and the Cryo Abyss Herald
+    CHECK(typeOf(20020101) == 257);
+    CHECK(typeOf(22020102) == 337);
+    CHECK(typeOf(22020201) == 337);
     // Electro Hypostasis, a fox
     CHECK(typeOf(20040101) == 0);
     CHECK(typeOf(28030301) == 0);
@@ -886,7 +890,7 @@ TEST_CASE("The enemies' kinds are the handbook's, without the bosses", "[finds]"
     // no kind is HoYoLAB's type without a name
     ItemCatalog::Catalog nameless = *catalog;
     REQUIRE(nameless.game.read(GameTables::ENEMIES, R"([{"id":1,"monsterCategory":"Common","monsterIdList":[21010301]}])"));
-    CHECK(Enemies::Kinds(nameless).Types().empty());
+    CHECK(Enemies::Kinds(nameless).Types() == std::set<int>{ 257, 337 });
     CHECK(Finds::AutoTypes(Finds::KnownLinks(catalog.get()), kinds.Types()).count(55) == 1);
     CHECK(Finds::AutoTypes(Finds::KnownLinks(catalog.get())).count(55) == 0);
 }
