@@ -1,5 +1,6 @@
 #include "puzzles.hpp"
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include "../game_tables.hpp"
 
@@ -77,6 +78,18 @@ namespace Puzzles {
     static constexpr size_t MAX_PARTS = 64;
     static constexpr size_t MAX_PRIME_ICE = 2000;
     static constexpr size_t MAX_CHEST_PUZZLES = 2000;
+    static constexpr size_t MAX_BATTLES = 5000;
+    // the game's reason for an enemy killed
+    static constexpr uint32_t KILLED = 2;
+    // a won battle's chest comes or unlocks within this
+    static constexpr uint64_t CHEST_AFTER = 60 * 1000;
+    // its message can be ahead of the last kill's by this
+    static constexpr uint64_t CHEST_BEFORE = 2000;
+    // metres from the player a new chest comes within: on the recordings those are under
+    // 40 and the ones that were there come from 42 up, most past 80
+    static constexpr float NEW_CHEST = 40;
+    // the game's monsters that are animals (id / 1000000)
+    static constexpr uint32_t ANIMALS = 28;
 
     template <size_t N>
     static bool isAny(uint32_t gadget, const uint32_t (&list)[N]) {
@@ -183,9 +196,15 @@ namespace Puzzles {
                 m_arrived.insert(o.group);
             addPrimeIce(o, partOf(o.gadget, tables));
             addChestPuzzle(o, partOf(o.gadget, tables), false);
+            // one that was there before comes as the player gets near, further away
+            if ((!o.hasState || o.state != LOCKED) && o.hasPos && world.KnowsWorld(event.ms)
+                && std::hypot(o.pos.x - world.Player().x, o.pos.z - world.Player().z) <= NEW_CHEST)
+                addChest(o, event.ms, tables, out);
             break;
         case World::What::StateChanged:
             addChestPuzzle(o, partOf(o.gadget, tables), true);
+            if (event.oldState == LOCKED && o.state != LOCKED)
+                addChest(o, event.ms, tables, out);
             if (o.group && o.hasState && o.state == UNLOCKED && canBeLocked(o.gadget, tables)) {
                 if (m_unlocked.size() >= MAX_DONE)
                     m_unlocked.clear();
@@ -236,6 +255,61 @@ namespace Puzzles {
         group.construct = group.construct || part == Part::PrimeIce;
         if (o.hasPos && (group.parts.count(o.config) || group.parts.size() < MAX_PARTS))
             group.parts[o.config] = o.pos;
+    }
+
+    // Battles are kept over scene changes: the enemies alive are sent again
+    void Tracker::FeedMonster(const World::Event& event, std::vector<Solved>& out) {
+        const World::Monster& m = event.monster;
+        if (!m.group || m.id / 1000000 == ANIMALS)
+            return;
+        auto found = m_battles.find(m.group);
+        if (event.what == World::What::MonsterAppeared) {
+            if (found == m_battles.end() && m_battles.size() >= MAX_BATTLES)
+                m_battles.clear();
+            Battle& battle = m_battles[m.group];
+            battle.left.insert(m.config);
+            battle.wonMs = 0;
+            World::Object& enemy = battle.enemies[m.config];
+            enemy.entity = m.entity;
+            enemy.gadget = m.id;
+            enemy.group = m.group;
+            enemy.config = m.config;
+            enemy.hasPos = m.hasPos;
+            enemy.pos = m.pos;
+        } else if (event.reason == KILLED && found != m_battles.end() && found->second.left.erase(m.config)
+            && found->second.left.empty()) {
+            found->second.wonMs = event.ms;
+            // its chest came a moment before
+            if (found->second.chestMs && event.ms - found->second.chestMs <= CHEST_BEFORE)
+                win(m.group, out);
+        }
+    }
+
+    // a battle's chest came or unlocked, around when its last enemy was killed
+    void Tracker::addChest(const World::Object& chest, uint64_t ms, const GameTables::Tables& tables, std::vector<Solved>& out) {
+        auto battle = m_battles.find(chest.group);
+        GameTables::Gadget gadget;
+        if (battle == m_battles.end() || !tables.gadget(chest.gadget, gadget) || gadget.type != "Chest")
+            return;
+        Battle& b = battle->second;
+        b.chestMs = ms;
+        if (b.wonMs && ms >= b.wonMs && ms - b.wonMs <= CHEST_AFTER)
+            win(chest.group, out);
+    }
+
+    // Its map item is where the enemies were
+    void Tracker::win(uint32_t group, std::vector<Solved>& out) {
+        if (m_done.size() + m_doneBefore.size() >= MAX_DONE) {
+            m_done.clear();
+            m_doneBefore.clear();
+        }
+        if (!m_done.insert({ VICTORY, group, 0 }).second)
+            return;
+        const Battle& battle = m_battles[group];
+        std::vector<World::Object> at;
+        for (const auto& [config, enemy] : battle.enemies)
+            at.push_back(enemy);
+        out.push_back({ VICTORY, std::max(battle.wonMs, battle.chestMs), group, {}, std::move(at) });
     }
 
     // Kept over scene changes too, the parts can leave before the chest is opened

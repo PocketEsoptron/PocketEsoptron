@@ -194,8 +194,9 @@ namespace Finds {
         std::set<Key> m_foundObjects, m_foundMonsters;
         // the ones this run's unsure kills may be, done since or not (Back::maybe of them all)
         std::unordered_set<int32_t> m_killedMaybe;
-        // news that waits for whose world it is, another player's world has its own.
-        // sighting: something seen that may be back, false once it's gone since
+        // news that waits for whose world it is, another player's world has its own: what
+        // was seen, and the kills for the battles. sighting: something seen that may be
+        // back, false once it's gone since
         struct Held {
             World::Event event;
             bool sighting = true;

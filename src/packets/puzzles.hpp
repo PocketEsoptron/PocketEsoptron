@@ -16,12 +16,13 @@ namespace GameTables { class Tables; }
 // puzzles that end with their chest (CHEST_PUZZLES in puzzles.cpp). All parts of
 // one puzzle share a group and the game sends each change of their state, so the
 // group says when the puzzle is done. A Prime Ice Construct is done when a chest
-// next to its parts is opened, or one unlocked by leading its snowland fae. One
-// that comes in done already is left alone.
+// next to its parts is opened, or one unlocked by leading its snowland fae. A
+// battle for a chest (First-Time Victory) is won when all its enemies are killed and
+// its chest comes or unlocks. One that comes in done already is left alone.
 
 namespace Puzzles {
     // HoYoLAB's types
-    inline constexpr int SEELIE = 18, TRIAL = 64, MONUMENT = 70, TORCH = 71, SEEDS = 407, PRIME_ICE = 836,
+    inline constexpr int SEELIE = 18, TRIAL = 64, MONUMENT = 70, TORCH = 71, SEEDS = 407, PRIME_ICE = 836, VICTORY = 79,
         MINI_PUZZLE = 77, PNEUMOUSIA = 499, ENERGY_TERMINAL = 542, JADEWATER_FRUIT = 544;
 
     enum class Part { None, Torch, Monument, TrialStart, Seed, Seelie, Court, PrimeIce, MeltableIce,
@@ -50,6 +51,8 @@ namespace Puzzles {
             std::vector<Solved>& out);
         void Settle(uint64_t ms, const World::World& world, const GameTables::Tables& tables, std::vector<Solved>& out);
         void Clear();
+        // An enemy of the player's own world appeared or left, once that's known
+        void FeedMonster(const World::Event& event, std::vector<Solved>& out);
 
     private:
         void finish(const World::World& world, const GameTables::Tables& tables, std::vector<Solved>& out);
@@ -57,6 +60,8 @@ namespace Puzzles {
             std::vector<Solved>& out);
         Part partOf(uint32_t gadget, const GameTables::Tables& tables);
         void addPrimeIce(const World::Object& o, Part part);
+        void addChest(const World::Object& chest, uint64_t ms, const GameTables::Tables& tables, std::vector<Solved>& out);
+        void win(uint32_t group, std::vector<Solved>& out);
         void addChestPuzzle(const World::Object& o, Part part, bool changed);
 
         std::unordered_map<uint32_t, Part> m_parts;
@@ -85,5 +90,13 @@ namespace Puzzles {
         std::unordered_map<uint32_t, std::map<Part, bool>> m_chestPuzzles;
         // the chests the game unlocked (group, config)
         std::set<std::pair<uint32_t, uint32_t>> m_unlocked;
+        // each group's enemies: where they were born, by config, the ones still to kill,
+        // when the last was killed, 0 while one is left, and when its chest came
+        struct Battle {
+            std::map<uint32_t, World::Object> enemies;
+            std::set<uint32_t> left;
+            uint64_t wonMs = 0, chestMs = 0;
+        };
+        std::unordered_map<uint32_t, Battle> m_battles;
     };
 }

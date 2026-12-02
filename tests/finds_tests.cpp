@@ -562,9 +562,9 @@ namespace {
 }
 
 TEST_CASE("The types found by themselves are the links' types, the puzzle chests and the puzzles", "[finds]") {
-    CHECK(Finds::AutoTypes({}) == std::set<int>{ 18, 64, 69, 70, 71, 75, 407, 499, 542, 544, 836, 879 });
+    CHECK(Finds::AutoTypes({}) == std::set<int>{ 18, 64, 69, 70, 71, 75, 79, 407, 499, 542, 544, 836, 879 });
     CHECK(Finds::AutoTypes({ { 70211001, 17 }, { 70211002, 17 }, { 73094157, 833 } })
-        == std::set<int>{ 17, 18, 64, 69, 70, 71, 75, 407, 499, 542, 544, 833, 836, 879 });
+        == std::set<int>{ 17, 18, 64, 69, 70, 71, 75, 79, 407, 499, 542, 544, 833, 836, 879 });
     auto pack = installedPack();
     REQUIRE(pack);
     if (!ItemCatalog::current() || !ItemCatalog::current()->game.gadgetCount())
@@ -1006,6 +1006,47 @@ TEST_CASE("A quest's enemy killed near another one's map item doesn't tick it", 
         CHECK(found[0].candidates == std::vector<int32_t>{ 30143 });
         CHECK(found[0].rivals == std::vector<std::pair<uint32_t, uint32_t>>{ { 133302494, 494001 } });
     }
+}
+
+TEST_CASE("The battle on the victory cut is found at its map item, once its chest comes", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    auto victories = [](const std::vector<Finds::Found>& found) {
+        std::vector<Finds::Found> out;
+        std::copy_if(found.begin(), found.end(), std::back_inserter(out), [](const Finds::Found& f) { return f.type == Puzzles::VICTORY; });
+        return out;
+    };
+    std::vector<Finds::Found> found = victories(play(DATA / "7.2-victory.bin", catalog, known72()).found);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].point == 106707);
+    CHECK(found[0].how == Finds::How::Solved);
+    CHECK(found[0].group == 133719064);
+    CHECK(found[0].ms == 1796124655557);
+    CHECK(found[0].backAt == 0);
+    // with one of its enemies left it isn't won
+    auto oneMore = [](Learner::Event& e) {
+        for (size_t i = 0, n = e.monsters.size(); i < n; i++)
+            if (e.monsters[i].group == 133719064) {
+                Learner::Monster left = e.monsters[i];
+                left.entity += 5000000;
+                left.config = 64999;
+                e.monsters.push_back(left);
+            }
+    };
+    CHECK(victories(playChanged(DATA / "7.2-victory.bin", catalog, oneMore)).empty());
+    // a chest that was there before comes from further away
+    auto far = [](Learner::Event& e) {
+        for (Learner::Object& o : e.objects)
+            if (o.group == 133719064)
+                o.pos.x += 80;
+    };
+    CHECK(victories(playChanged(DATA / "7.2-victory.bin", catalog, far)).empty());
+    // nor is it the player's in another world
+    CHECK(victories(playChanged(DATA / "7.2-victory.bin", catalog, guest)).empty());
+    // the other cuts have kills and chests, none a battle
+    CHECK(victories(play(DATA / "7.2-camps.bin", catalog, known72()).found).empty());
+    CHECK(victories(play(DATA / "7.2-drake.bin", catalog, known72()).found).empty());
 }
 
 TEST_CASE("An enemy with a name of its own is no kind's", "[finds]") {

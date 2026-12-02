@@ -141,6 +141,8 @@ namespace Finds {
         case World::What::MonsterLeft:
             if (event.reason == DONE_REASON) {
                 unsee(event.monster.group, event.monster.config);
+                m_held.push_back({ event, false });
+                release(event.ms, world, out);
                 killed(event, world, out);
             }
             break;
@@ -265,10 +267,15 @@ namespace Finds {
                 m_held.erase(m_held.begin(), m_held.begin() + MAX_HELD / 2);
             return;
         }
+        std::vector<Puzzles::Solved> won;
         if (!world.IsGuest())
             for (const Held& held : m_held) {
                 const World::Event& e = held.event;
-                if (!held.sighting || e.ms < world.SceneMs())
+                if (e.ms < world.SceneMs())
+                    continue;
+                if (isMonster(e))
+                    m_puzzles.FeedMonster(e, won);
+                if (!held.sighting)
                     continue;
                 if (!isMonster(e)) {
                     seen(e.object, e.ms, out);
@@ -283,6 +290,7 @@ namespace Finds {
                 seenAgain(monster, m_kinds.TypeOf(e.monster), e.ms, out);
             }
         m_held.clear();
+        solved(won, out);
     }
 
     void Finder::unsee(uint32_t group, uint32_t config) {
@@ -737,7 +745,7 @@ namespace Finds {
     }
 
     std::set<int> AutoTypes(const Links::Known& links, const std::set<int>& enemies) {
-        std::set<int> out = { Puzzles::SEELIE, Puzzles::TRIAL, Puzzles::MONUMENT, Puzzles::TORCH, Puzzles::SEEDS, Puzzles::PRIME_ICE,
+        std::set<int> out = { Puzzles::SEELIE, Puzzles::TRIAL, Puzzles::MONUMENT, Puzzles::TORCH, Puzzles::SEEDS, Puzzles::PRIME_ICE, Puzzles::VICTORY,
             Puzzles::PNEUMOUSIA, Puzzles::ENERGY_TERMINAL, Puzzles::JADEWATER_FRUIT,
             Links::BURIED_CHEST, Links::SEALED_CHEST, Links::LIGHT_REVEALED_CHEST };
         for (auto& [gadget, type] : links)
