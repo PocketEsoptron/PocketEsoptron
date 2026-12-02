@@ -858,6 +858,24 @@ TEST_CASE("An enemy of another camp isn't a rival when its own map items are oth
     CHECK(beetles == std::set<int32_t>{ 104364, 104365, 104366 });
 }
 
+TEST_CASE("A camp whose map items lie wider apart than its enemies may be any of as many as it has", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    // the three of camp 133709381 are born within 7 of each other, 104419 is 14 to 17 from them
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-chimera-birds.bin", catalog, known72()).found);
+    std::set<int32_t> birds;
+    int count = 0;
+    for (const Finds::Found& f : found) {
+        if (f.group != 133709381) continue;
+        count++;
+        if (f.point) birds.insert(f.point);
+        birds.insert(f.candidates.begin(), f.candidates.end());
+    }
+    CHECK(count == 3);
+    CHECK(birds == std::set<int32_t>{ 104417, 104418, 104419 });
+}
+
 TEST_CASE("No kill is found in another player's world, and they are again back home", "[finds]") {
     auto catalog = enemyPack();
     if (!catalog)

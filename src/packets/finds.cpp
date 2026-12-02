@@ -603,7 +603,7 @@ namespace Finds {
     }
 
     // on its floor, looked for like find does
-    Finder::Fit Finder::fitOf(uint32_t group, int type, int map, double x, double y) const {
+    Finder::Fit Finder::fitOf(uint32_t group, int type, int map, double x, double y, size_t camp) const {
         const std::unordered_set<int> types = { type };
         Floors::Of floor;
         MarkerIndex::Near near;
@@ -618,6 +618,19 @@ namespace Finds {
             fit.points.push_back(near.nearest);
         else
             fit.points = near.close;
+        // a camp's map items can lie wider apart than its enemies
+        if (!near.unique && near.nearest && fit.points.size() < camp) {
+            std::unordered_set<int32_t> taken;
+            for (const ItemCatalog::Point* p : fit.points)
+                taken.insert(p->id);
+            while (fit.points.size() < camp) {
+                MarkerIndex::Near more = m_index->UniqueNear(types, map, x, y, FAR_RADIUS, Links::MARGIN, floor.floor, &taken);
+                if (!more.nearest)
+                    break;
+                fit.points.push_back(more.nearest);
+                taken.insert(more.nearest->id);
+            }
+        }
         return fit;
     }
 
@@ -639,6 +652,32 @@ namespace Finds {
         return m_server ? GameServer::nextReset(*m_server, now) : now + DAY;
     }
 
+    void Finder::born(uint32_t group, int type, int map, uint32_t config, double x, double y) {
+        auto& camp = m_camps[{ group, type }];
+        if (camp.count(config))
+            return;
+        Born& at = camp[config];
+        at.x = x;
+        at.y = y;
+        for (const ItemCatalog::Point* p : fitOf(group, type, map, x, y).points)
+            at.fits.push_back(p->id);
+    }
+
+    // The enemies of the group seen this run. A camp whose births fit fewer map items
+    // than it has enemies has its map items wider apart: each enemy may be any of as many.
+    size_t Finder::campOf(uint32_t group, int type, int map, const World::World& world) {
+        for (const auto& [entity, other] : world.Monsters()) {
+            Scene::MapPos there;
+            if (other.group == group && other.hasPos && m_kinds.TypeOf(other) == type && Scene::ToMap(other.pos, map, there))
+                born(group, type, map, other.config, there.x, there.y);
+        }
+        const auto& camp = m_camps[{ group, type }];
+        std::set<int32_t> fitting;
+        for (const auto& [config, at] : camp)
+            fitting.insert(at.fits.begin(), at.fits.end());
+        return camp.size() > 1 && fitting.size() < camp.size() ? camp.size() : 1;
+    }
+
     // The one map item of the enemy's kind where it was born. Nothing when that one's
     // enemy is waiting to come back: the next map item is another's. Not sure when two
     // fit or when another living enemy of the kind may be its own: born about as near to
@@ -654,7 +693,8 @@ namespace Finds {
         if (!type || !monster.hasPos || !map || (worldKnown && world.IsGuest()) || !Scene::ToMap(monster.pos, map, at)
             || m_foundMonsters.count(key))
             return;
-        Fit fit = fitOf(monster.group, type, map, at.x, at.y);
+        born(monster.group, type, map, monster.config, at.x, at.y);
+        Fit fit = fitOf(monster.group, type, map, at.x, at.y, campOf(monster.group, type, map, world));
         std::vector<const ItemCatalog::Point*> left;
         bool cameBack = false;
         for (const ItemCatalog::Point* p : fit.points) {
@@ -697,7 +737,7 @@ namespace Finds {
             if (other.group == monster.group ? !asNear
                     : std::hypot(at.x - there.x, at.y - there.y) > 4 * FAR_RADIUS + 2 * Links::MARGIN)
                 continue;
-            Fit its = fitOf(other.group, type, map, there.x, there.y);
+            Fit its = fitOf(other.group, type, map, there.x, there.y, campOf(other.group, type, map, world));
             if (other.group != monster.group && std::none_of(its.points.begin(), its.points.end(),
                     [&](const ItemCatalog::Point* p) { return std::find(left.begin(), left.end(), p) != left.end(); }))
                 continue;

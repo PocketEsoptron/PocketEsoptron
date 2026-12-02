@@ -149,12 +149,17 @@ namespace Finds {
         Floors::Of floorOf(uint32_t group, const std::unordered_set<int>& types, int map, double x, double y, double reach) const;
         void wantFloor(const World::Object& object, uint64_t ms);
         void wantFloor(int type, uint32_t group, const World::Vec3& pos, uint64_t ms);
-        // the map items an enemy born there may be, the done ones too, nearest first
+        // the map items an enemy born there may be, the done ones too, nearest first.
+        // Not unique, at least camp of them when that many are near.
         struct Fit {
             std::vector<const ItemCatalog::Point*> points;
             bool unique = false, floorKnown = false;
         };
-        Fit fitOf(uint32_t group, int type, int map, double x, double y) const;
+        Fit fitOf(uint32_t group, int type, int map, double x, double y, size_t camp = 1) const;
+        // how many map items an enemy of the group and kind may be: as many as its camp has
+        // enemies when their births fit fewer, else one
+        size_t campOf(uint32_t group, int type, int map, const World::World& world);
+        void born(uint32_t group, int type, int map, uint32_t config, double x, double y);
         void killed(const World::Event& event, const World::World& world, std::vector<Found>& out);
         // when a killed enemy is back for sure, and whether the time tells the server
         int64_t backAfterKill(uint32_t group, int64_t now, const World::World& world, bool& byServer) const;
@@ -192,6 +197,13 @@ namespace Finds {
         // the ones waiting to
         std::unordered_set<int32_t> m_found, m_done, m_taken, m_growingTaken;
         std::set<Key> m_foundObjects, m_foundMonsters;
+        // the enemies of a kind seen in a group this run, by config: (group, type)
+        struct Born {
+            double x = 0, y = 0;
+            // the map items that fit there
+            std::vector<int32_t> fits;
+        };
+        std::map<std::pair<uint32_t, int>, std::map<uint32_t, Born>> m_camps;
         // the ones this run's unsure kills may be, done since or not (Back::maybe of them all)
         std::unordered_set<int32_t> m_killedMaybe;
         // news that waits for whose world it is, another player's world has its own: what
