@@ -1,5 +1,6 @@
 #include <windows.h>
 #include "test_extension.hpp"
+#include "asks.hpp"
 #include "helpers.hpp"
 #include "lua_functions.hpp"
 #include <fstream>
@@ -46,6 +47,8 @@ namespace TestExtension {
 
     // each takes its keybinds and intervals with it, see Extensions::unload
     void unloadAll() {
+        // their questions go with them
+        for (const auto& ext : Extensions::registeredExtensions) Asks::forget(*ext);
         Extensions::registeredExtensions.clear();
     }
 }

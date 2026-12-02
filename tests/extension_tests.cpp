@@ -2014,6 +2014,7 @@ TEST_CASE("Notice shows with the Notices permission, its kind and tip id from th
     CHECK(shown[1]->kind == Notices::Kind::Error);
     CHECK(shown[2]->from == ext->name);
     Notices::Clear();
+    TestExtension::unloadAll();
 }
 
 TEST_CASE("a slow extension gets a notice naming it, with a button to its page") {
