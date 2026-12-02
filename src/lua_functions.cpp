@@ -2948,12 +2948,13 @@ namespace LuaFunctions {
 		int i = 1;
 		for (const Finds::Numbered& n : finds) {
 			const Finds::Found& f = n.found;
-			if (f.byServer && !server) continue;
+			// an enemy has a later time without one, the game's is no more than an hour past a day
+			if (f.byServer && !server && f.how != Finds::How::Killed) continue;
 			std::string object = f.how == Finds::How::Solved ? "" : objectKey(f.group, f.config);
 			sol::table each = lua.create_table_with("id", n.id, "how", howName(f.how), "type", f.type,
 				"map", f.map, "x", f.x, "y", f.y, "object", object);
 			if (f.item) each["item"] = f.item;
-			if (f.backAt) each["back_at"] = f.backAt;
+			if (f.backAt) each["back_at"] = f.byServer && !server ? int64_t(f.ms / 1000) + 25 * 3600 : f.backAt;
 			if (f.point) {
 				each["point"] = f.point;
 			} else if (f.how != Finds::How::Back) {

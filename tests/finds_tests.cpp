@@ -115,12 +115,16 @@ namespace {
     // the finds of a cut, with each of the learner's events changed before the World hears it
     template <typename Change>
     std::vector<Finds::Found> playChanged(const std::filesystem::path& messages, std::shared_ptr<const ItemCatalog::Catalog> catalog, Change change,
-                                             const std::function<void(Finds::Finder&, const std::vector<Finds::Found>&)>& after = {}) {
+                                             const std::function<void(Finds::Finder&, const std::vector<Finds::Found>&)>& after = {},
+                                             const GameServer::Server* server = nullptr,
+                                             std::unordered_set<int32_t> done = {}, std::vector<Finds::Growing> growing = {}) {
         Learner::Learner learner(known72());
         World::World world;
         Links::Links links(Finds::KnownLinks(catalog.get()));
         Finds::Finder finder(links);
+        finder.SetServer(server);
         finder.SetCatalog(catalog);
+        finder.SetDone(std::move(done), std::move(growing));
         std::vector<Finds::Found> found;
         std::vector<Learner::Event> in;
         std::vector<World::Event> events;
@@ -142,6 +146,15 @@ namespace {
         finder.Finish(world, found);
         return found;
     }
+
+    // the player's characters as another player's world gives them
+    void guest(Learner::Event& e) {
+        for (Learner::Avatar& a : e.avatars)
+            a.peer = 2;
+    }
+
+    // 4:00 on America's clock on 2026-12-02
+    const int64_t RESET = 1796202000;
 
     std::vector<int32_t> points(const std::vector<Finds::Found>& found) {
         std::vector<int32_t> out;
@@ -750,14 +763,16 @@ TEST_CASE("An enemy whose map item is done isn't found, and neither is the next 
     auto catalog = enemyPack();
     if (!catalog)
         SKIP("no items pack with the game's tables on this PC");
-    CHECK(kills(play(DATA / "7.2-drake.bin", catalog, known72(), { 30143 }).found).empty());
+    // waiting to come back, by another object
+    std::vector<Finds::Growing> waiting = { { 133302494, 494099, { 30143 }, INT64_MAX } };
+    CHECK(kills(play(DATA / "7.2-drake.bin", catalog, known72(), { 30143 }, nullptr, waiting).found).empty());
     // camp 342's hilichurls: 342006 was born on 4095, 342007 near it and 4058
-    std::vector<Finds::Found> found = kills(play(DATA / "7.2-camps.bin", catalog, known72(), { 4095 }).found);
+    waiting = { { 133002342, 342099, { 4095 }, INT64_MAX } };
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-camps.bin", catalog, known72(), { 4095 }, nullptr, waiting).found);
     REQUIRE(!found.empty());
     CHECK(found[0].config == 342007);
     CHECK(found[0].point == 0);
     CHECK(found[0].candidates == std::vector<int32_t>{ 4058 });
-    CHECK(found[0].maybeNone);
     // 342006's own map item is done, so its kill can't tell whose 4058 is
     CHECK(std::find(found[0].rivals.begin(), found[0].rivals.end(), std::pair<uint32_t, uint32_t>(133002342, 342006)) == found[0].rivals.end());
     for (const Finds::Found& f : found)
@@ -842,6 +857,155 @@ TEST_CASE("No kill is found in another player's world, and they are again back h
     std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-camps.bin", catalog, home));
     REQUIRE(found.size() == 1);
     CHECK(found[0].config == 250003);
+}
+
+TEST_CASE("A killed enemy is back at the time the game gave for its place", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    const GameServer::Server* america = GameServer::find("america");
+    // the game's rows are for 4:00 of America's clock on 2026-12-02, 9:00 UTC
+    REQUIRE(GameServer::nextReset(*america, RESET - 1) == RESET);
+    for (const GameServer::Server* server : { (const GameServer::Server*)nullptr, america }) {
+        std::vector<Finds::Found> found = kills(play(DATA / "7.2-drake.bin", catalog, known72(), {}, server).found);
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].backAt == RESET);
+        CHECK(found[0].byServer);
+        found = kills(play(DATA / "7.2-camps.bin", catalog, known72(), {}, server).found);
+        REQUIRE(found.size() == 7);
+        for (const Finds::Found& f : found) {
+            INFO(f.config);
+            // the rows sent in the cut have none of the camps. 133002342 has an elite: the
+            // whole recording's row for it is the reset too
+            bool elite = f.group == 133002342;
+            int64_t killed = int64_t(f.ms / 1000);
+            CHECK(f.backAt == (!elite ? killed + 12 * 3600 : server ? RESET : killed + 24 * 3600));
+            CHECK(f.byServer == (elite && server));
+        }
+    }
+}
+
+TEST_CASE("Without a time from the game an elite is back at the reset, or a day later with no server", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    auto silent = [](Learner::Event& e) { e.respawns.clear(); };
+    // a drake is an elite
+    std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-drake.bin", catalog, silent, {}, GameServer::find("america")));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].backAt == RESET);
+    CHECK(found[0].byServer);
+    found = kills(playChanged(DATA / "7.2-drake.bin", catalog, silent));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].backAt == int64_t(found[0].ms / 1000) + 24 * 3600);
+    CHECK_FALSE(found[0].byServer);
+    // a time long past gives only how long it takes, and one too far off isn't taken
+    for (int64_t at : { int64_t(1700000000), int64_t(1900000000) }) {
+        auto told = [at](Learner::Event& e) {
+            for (Learner::Respawn& r : e.respawns) {
+                r.at = at;
+                r.interval = 12 * 3600;
+            }
+        };
+        found = kills(playChanged(DATA / "7.2-drake.bin", catalog, told));
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].backAt == int64_t(found[0].ms / 1000) + 12 * 3600);
+        CHECK_FALSE(found[0].byServer);
+    }
+}
+
+TEST_CASE("An enemy waiting to come back that is seen again is back and found again", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    std::vector<Finds::Growing> waiting = { { 133302494, 494001, { 30143 }, INT64_MAX } };
+    std::vector<Finds::Found> found = play(DATA / "7.2-drake.bin", catalog, known72(), { 30143 }, nullptr, waiting).found;
+    auto isBack = [](const Finds::Found& f) { return f.how == Finds::How::Back && f.group == 133302494; };
+    auto back = std::find_if(found.begin(), found.end(), isBack);
+    REQUIRE(back != found.end());
+    CHECK(back->config == 494001);
+    CHECK(back->type == 388);
+    REQUIRE(kills(found).size() == 1);
+    CHECK(kills(found)[0].point == 30143);
+    // the one alive in another player's world says nothing of the player's
+    found = playChanged(DATA / "7.2-drake.bin", catalog, guest, {}, nullptr, { 30143 }, waiting);
+    CHECK(std::none_of(found.begin(), found.end(), isBack));
+}
+
+TEST_CASE("An enemy killed before its world is known doesn't come back by the sight of it", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    // the player's characters heard only after the kill
+    uint64_t killedMs = kills(play(DATA / "7.2-drake.bin", catalog, known72()).found).at(0).ms;
+    std::vector<Learner::Avatar> avatars;
+    bool given = false;
+    auto later = [&](Learner::Event& e) {
+        avatars.insert(avatars.end(), e.avatars.begin(), e.avatars.end());
+        e.avatars.clear();
+        if (e.ms > killedMs && e.kind == Learner::Kind::ObjectsNear) {
+            e.avatars = avatars;
+            given = true;
+        }
+    };
+    std::vector<Finds::Found> found = playChanged(DATA / "7.2-drake.bin", catalog, later);
+    CHECK(given);
+    REQUIRE(kills(found).size() == 1);
+    CHECK(std::none_of(found.begin(), found.end(), [](const Finds::Found& f) { return f.how == Finds::How::Back; }));
+}
+
+TEST_CASE("An enemy of another's map item ticked by hand is no find of it while its own lives", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    auto twice = [](Learner::Event& e) {
+        for (size_t i = 0, n = e.monsters.size(); i < n; i++)
+            if (e.monsters[i].group == 133302494) {
+                Learner::Monster own = e.monsters[i];
+                own.entity += 5000000;
+                e.monsters.push_back(own);
+                e.monsters[i].group = 133302999;
+            }
+    };
+    std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-drake.bin", catalog, twice, {}, nullptr, { 30143 }));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].point == 0);
+}
+
+TEST_CASE("An enemy ticked by hand is found again when it's killed, with its time", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-drake.bin", catalog, known72(), { 30143 }).found);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].point == 30143);
+    CHECK(found[0].backAt == RESET);
+}
+
+TEST_CASE("A quest's enemy killed near another one's map item doesn't tick it", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    // the drake killed as a quest's, and the map item's own one alive up to 20 m away
+    for (float away : { 0.f, 20.f }) {
+        INFO(away);
+        auto twice = [away](Learner::Event& e) {
+            for (size_t i = 0, n = e.monsters.size(); i < n; i++)
+                if (e.monsters[i].group == 133302494) {
+                    Learner::Monster own = e.monsters[i];
+                    own.entity += 5000000;
+                    own.pos.x += away;
+                    e.monsters.push_back(own);
+                    e.monsters[i].group = 133302999;
+                }
+        };
+        std::vector<Finds::Found> found = kills(playChanged(DATA / "7.2-drake.bin", catalog, twice));
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].group == 133302999);
+        CHECK(found[0].point == 0);
+        CHECK(found[0].candidates == std::vector<int32_t>{ 30143 });
+        CHECK(found[0].rivals == std::vector<std::pair<uint32_t, uint32_t>>{ { 133302494, 494001 } });
+    }
 }
 
 TEST_CASE("An enemy with a name of its own is no kind's", "[finds]") {

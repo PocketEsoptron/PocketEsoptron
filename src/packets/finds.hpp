@@ -27,10 +27,12 @@ namespace MarkerIndex { class Index; }
 // world (gone with reason 2). Only objects the World saw appear count, so
 // nothing from before the overlay listened. A pickup that grows back (Regrow)
 // says when, and can be found again from then, or sooner when its object is
-// seen again: the game never sends a picked object before it's back.
+// seen again: the game never sends a picked object before it's back. An enemy
+// comes back too: the game says when for some places, the others are back at the
+// next daily reset when an elite is among them, else in 12 hours.
 
 namespace Finds {
-    // Back: an object waiting to grow back was seen again, it's back already;
+    // Back: an object or an enemy waiting to come back was seen again, it's back already;
     // Used: a viewpoint looked from; Killed: an enemy, where it was born
     enum class How { Opened, PickedUp, Solved, Back, Used, Killed };
 
@@ -45,7 +47,8 @@ namespace Finds {
         // the map item's type: the one its gadget is linked to, or a puzzle chest for a chest,
         // or an enemy's kind
         int type = 0;
-        // a pickup's item, and when it grows back in Unix seconds (Regrow), 0 when it doesn't
+        // a pickup's item, and when it grows back (Regrow) or an enemy is back in Unix seconds,
+        // 0 when it doesn't. An enemy can be back a bit before
         uint32_t item = 0;
         int64_t backAt = 0;
         // backAt is by the server's clock, so it tells which server
@@ -55,7 +58,7 @@ namespace Finds {
         // when point is 0: the ones that could be, nearest first
         std::vector<int32_t> candidates;
         // when point is 0: it may be none of them, as its floor isn't known (Floors::At),
-        // or for an enemy as one that fits was done before this run (enemies come back)
+        // or for an enemy as one that fits was ticked without a kill found (it may be back)
         // or it isn't known whose world it was
         bool maybeNone = false;
         // when point is 0: the other objects of the types (group, config) about as
@@ -63,7 +66,7 @@ namespace Finds {
         std::vector<std::pair<uint32_t, uint32_t>> rivals;
     };
 
-    // a map item's object picked up, waiting to grow back until at (Unix seconds);
+    // a map item's object picked up or its enemy killed, waiting to come back until at (Unix seconds);
     // group 0 when the object isn't known
     struct Growing {
         uint32_t group = 0, config = 0;
@@ -99,15 +102,15 @@ namespace Finds {
         // the items pack to find map items in, nothing is found without one
         void SetCatalog(std::shared_ptr<const ItemCatalog::Catalog> catalog);
         // map items that are done already, passed over, and the objects waiting to
-        // grow back. For a pickup that grows back only those waiting count as done:
-        // its object being there shows any other tick on it is out of date.
+        // come back. For a pickup that grows back and an enemy only those waiting count as
+        // done: its object being there shows any other tick on it is out of date.
         void SetDone(std::unordered_set<int32_t> done, std::vector<Growing> growing = {});
         // the server whose clock some things grow back by; with none those aren't found
         void SetServer(const GameServer::Server* server);
 
         // world as it is after the event, its ms a Unix time
         void Feed(const World::Event& event, const World::World& world, std::vector<Found>& out);
-        // drops the pickups whose item can't come any more by ms, and what grew back by then
+        // drops the pickups whose item can't come any more by ms, and what is back by then
         void Settle(uint64_t ms);
         // the puzzles the last moment finished, when no event comes after it
         void Finish(const World::World& world, std::vector<Found>& out);
@@ -153,6 +156,8 @@ namespace Finds {
         };
         Fit fitOf(uint32_t group, int type, int map, double x, double y) const;
         void killed(const World::Event& event, const World::World& world, std::vector<Found>& out);
+        // when a killed enemy is back for sure, and whether the time tells the server
+        int64_t backAfterKill(uint32_t group, int64_t now, const World::World& world, bool& byServer) const;
         bool find(How how, const World::Object& object, uint64_t ms, const World::World& world, Found& out, uint32_t item = 0);
         uint32_t itsItem(const Gone& gone, const Got& got) const;
         int itemType(uint32_t item) const;
@@ -161,6 +166,12 @@ namespace Finds {
         void dropped(const World::Object& object, uint64_t ms);
         void solved(const std::vector<Puzzles::Solved>& solved, std::vector<Found>& out);
         void seen(const World::Object& object, uint64_t ms, std::vector<Found>& out);
+        void seenAgain(const World::Object& object, int type, uint64_t ms, std::vector<Found>& out);
+        // the news that waited for whose world it is
+        void release(uint64_t ms, const World::World& world, std::vector<Found>& out);
+        // a sighting of one that is gone since says nothing of it being back
+        void unsee(uint32_t group, uint32_t config);
+        void remakeMaybe();
         void remake(int64_t now);
 
         Links::Links& m_links;
@@ -174,14 +185,25 @@ namespace Finds {
         struct Back {
             int64_t at = 0;
             std::vector<int32_t> points;
+            // the ones an unsure kill may be
+            std::vector<int32_t> maybe;
         };
-        // found this run; given as done; both, and for pickups that grow back the
-        // ones waiting to
+        // found this run; given as done; both, and for pickups that grow back and enemies
+        // the ones waiting to
         std::unordered_set<int32_t> m_found, m_done, m_taken, m_growingTaken;
         std::set<Key> m_foundObjects, m_foundMonsters;
-        // the ones this run's unsure kills may be, done since or not
+        // the ones this run's unsure kills may be, done since or not (Back::maybe of them all)
         std::unordered_set<int32_t> m_killedMaybe;
-        // the ones found this run that grow back, with when
+        // news that waits for whose world it is, another player's world has its own.
+        // sighting: something seen that may be back, false once it's gone since
+        struct Held {
+            World::Event event;
+            bool sighting = true;
+        };
+        std::vector<Held> m_held;
+        // the groups an elite was seen of
+        std::unordered_set<uint32_t> m_eliteGroups;
+        // the ones found this run that come back, with when
         std::map<int32_t, int64_t> m_backPoints;
         std::map<Key, Back> m_backObjects;
         // the ones given as waiting, by object, and the ones without one
@@ -203,7 +225,7 @@ namespace Finds {
 
     // What every extension gave as done (SetDone) goes to the running Finder:
     // the map items they all agree are done, so one can only take hints away,
-    // and every object waiting to grow back, one seen again being a fact.
+    // and every object waiting to come back, one seen again being a fact.
     extern void SetDoneFor(const void* owner, std::unordered_set<int32_t> done, std::vector<Growing> growing);
     extern void ForgetDone(const void* owner);
 
@@ -247,7 +269,7 @@ namespace Finds {
     // the newest find's id, 0 before the first of the run
     extern uint64_t LastId();
 
-    // What the overlay itself found picked up that grows back, and when, by map
+    // What the overlay itself found picked up or killed that comes back, and when, by map
     // item: a sure find's point, an unsure one's every candidate. An object seen
     // again is back at once. The marks job unmarks only these without asking
     // (Marks::SetGrownBack), so nothing an extension says goes in.
@@ -270,7 +292,7 @@ namespace Finds {
     private:
         struct Entry {
             int64_t at = 0;
-            // every object picked that may have been it, (group, config)
+            // every object picked or enemy killed that may have been it, (group, config)
             std::set<std::pair<uint32_t, uint32_t>> objects;
         };
         std::map<int32_t, Entry> m_points;

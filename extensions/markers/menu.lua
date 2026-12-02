@@ -135,7 +135,7 @@ local function autoRow()
         end
     end
     local on = ImGUI_Toggle("Auto-mark##auto", finds.auto, { lines = lines })
-    ImGUI_Tooltip("Marks chests, puzzles and pickups as you collect them. Plants and ores unmark again when they grow back.")
+    ImGUI_Tooltip("Marks chests, puzzles, pickups and enemies as you clear them. Things that come back get unmarked.")
     if on ~= finds.auto then
         finds.setAuto(on)
         if on then askWhatAutoNeeds() end

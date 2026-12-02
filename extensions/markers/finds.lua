@@ -5,11 +5,11 @@
 -- when as many such waiting finds as map items share a set of them. The
 -- player's own tap on a maybe takes one find that waited on it; other ticks
 -- only leave it out of the finds. An enemy that came back and is killed again
--- while its find waits still waits once. A find of a thing that grows back has
--- back_at, and its tick comes off by itself then, also after a restart, or
--- sooner when the overlay sees its object again. Kept in finds.json. The
--- ticks and what waits to grow back go to the overlay, so its finds pass over
--- them.
+-- while its find waits still waits once. A find of a thing that grows back or
+-- an enemy has back_at, and its tick comes off by itself then, also after a
+-- restart, or sooner when the overlay sees its object again; a find still
+-- waiting is let go. Kept in finds.json. The ticks and what waits to come back
+-- go to the overlay, so its finds pass over them.
 
 local collected = require("collected")
 
@@ -88,9 +88,9 @@ local function backAt(value)
     return at and at > 0 and at or nil
 end
 
--- ticks it with its back time, the later one when it has one already, and
--- keeps which objects it came from
-local function tickUntil(list, at, from)
+-- keeps the back time of ticks, the later one when there is one already, and
+-- which objects they came from
+local function keepBack(list, at, from)
     if at then
         for _, id in ipairs(list) do
             if not back[id] or back[id] < at then back[id] = at end
@@ -107,6 +107,10 @@ local function tickUntil(list, at, from)
             objects[object] = o
         end
     end
+end
+
+local function tickUntil(list, at, from)
+    keepBack(list, at, from)
     collected.change(list, {}, "auto")
 end
 
@@ -210,7 +214,7 @@ local function settle()
     remake()
 end
 
--- an object waiting to grow back was seen again: its ticks come off now, and
+-- an object waiting to come back was seen again: its ticks come off now, and
 -- a find of it still waiting is let go
 local function grewBack(object)
     local o = objects[object]
@@ -262,9 +266,12 @@ function finds.take(list)
                 local point = math.tointeger(f.point)
                 -- an object has one map item, of its two finds the one that says more stays
                 local old = waitingOf(object)
-                if old and (point and point > 0 or f.back_at or waiting[old].none and not f.maybe_none) then
+                local again = f.how == "killed"
+                if old and (point and point > 0 or f.back_at and not again or waiting[old].none and not f.maybe_none) then
                     table.remove(waiting, old)
                     old = nil
+                elseif old and again then
+                    waiting[old].back = backAt(f.back_at) or waiting[old].back
                 end
                 if point and point > 0 then
                     tickUntil({ point }, backAt(f.back_at), { object })
@@ -282,6 +289,18 @@ function finds.take(list)
     while #waiting > KEEP do table.remove(waiting, 1) end
     settle()
     save()
+end
+
+-- the waiting finds of what is back by now
+local function letGo(now)
+    local any = false
+    for i = #waiting, 1, -1 do
+        if waiting[i].back and waiting[i].back <= now then
+            table.remove(waiting, i)
+            any = true
+        end
+    end
+    return any
 end
 
 function finds.load()
@@ -314,6 +333,7 @@ function finds.load()
             if object and at and #points > 0 then objects[object] = { at = at, points = points } end
         end
     end
+    letGo(math.floor(GetOSTimeMS() / 1000))
     settle()
 end
 
@@ -323,16 +343,17 @@ function finds.setAuto(on)
     save()
 end
 
--- the ticks of things grown back by now come off, in one go
+-- the ticks of what is back by now come off, in one go, and the finds of it
+-- still waiting are let go
 local function grown(now)
-    local off = {}
+    local off, changed = {}, letGo(now)
     for id, at in pairs(back) do
         if at <= now then off[#off + 1] = id end
     end
     for object, o in pairs(objects) do
         if o.at <= now then objects[object] = nil end
     end
-    if #off == 0 then return false end
+    if #off == 0 then return changed end
     table.sort(off)
     for _, id in ipairs(off) do back[id] = nil end
     finds.backVersion = finds.backVersion + 1
@@ -350,7 +371,7 @@ function finds.update()
     finds.take(GetFinds(last))
 end
 
--- the ticks and what waits to grow back, to the overlay: by object where it's
+-- the ticks and what waits to come back, to the overlay: by object where it's
 -- known, the rest by point
 local function give()
     local growing, byObject = {}, {}
@@ -423,7 +444,11 @@ collected.listen(function(id, on, from)
             end
         end
     end
-    if best then drop({ best }) end
+    if best then
+        local w = waiting[best]
+        keepBack({ id }, w.back, { w.object })
+        drop({ best })
+    end
     settle()
     save()
 end)

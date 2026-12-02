@@ -19,6 +19,13 @@
 namespace Finds {
     // the game's reason for an object taken
     static constexpr uint32_t DONE_REASON = 2;
+    static constexpr int64_t HOUR = 3600, DAY = 24 * HOUR;
+    // how long enemies take to come back where none is an elite
+    static constexpr int64_t ENEMIES_BACK = 12 * HOUR;
+    // a time the game gives can be past its interval by this, the PC's clock may be off
+    static constexpr int64_t CLOCK_OFF = HOUR;
+    static constexpr size_t MAX_ELITE_GROUPS = 20000;
+    static constexpr size_t MAX_HELD = 5000;
 
     template <typename List, typename If>
     static void eraseIf(List& list, If test) {
@@ -68,7 +75,7 @@ namespace Finds {
         m_nextBack = INT64_MIN;
     }
 
-    // what's passed over, from what's found, given and waiting to grow back at now
+    // what's passed over, from what's found, given and waiting to come back at now
     void Finder::remake(int64_t now) {
         m_taken = m_done;
         m_taken.insert(m_found.begin(), m_found.end());
@@ -100,6 +107,7 @@ namespace Finds {
         Settle(event.ms);
         if (!m_catalog)
             return;
+        release(event.ms, world, out);
         std::vector<Puzzles::Solved> done;
         m_puzzles.Feed(event, world, m_catalog->game, done);
         solved(done, out);
@@ -107,7 +115,11 @@ namespace Finds {
         case World::What::Appeared:
             m_links.See(event.object, *m_index, m_catalog->game, m_types);
             wantFloor(event.object, event.ms);
-            seen(event.object, event.ms, out);
+            if (world.NeverHeardWorld())
+                seen(event.object, event.ms, out);
+            else
+                m_held.push_back({ event });
+            release(event.ms, world, out);
             dropped(event.object, event.ms);
             break;
         case World::What::Opened: {
@@ -118,17 +130,29 @@ namespace Finds {
             break;
         }
         case World::What::Left:
-            if (event.reason == DONE_REASON)
+            if (event.reason == DONE_REASON) {
+                unsee(event.object.group, event.object.config);
                 gone(event, world, out);
+            }
             break;
         case World::What::GotItem:
             got(event, world, out);
             break;
         case World::What::MonsterLeft:
-            if (event.reason == DONE_REASON)
+            if (event.reason == DONE_REASON) {
+                unsee(event.monster.group, event.monster.config);
                 killed(event, world, out);
+            }
             break;
         case World::What::MonsterAppeared:
+            if (event.monster.group && m_kinds.IsElite(event.monster)) {
+                if (m_eliteGroups.size() >= MAX_ELITE_GROUPS)
+                    m_eliteGroups.clear();
+                m_eliteGroups.insert(event.monster.group);
+            }
+            // also when no world was ever heard: one in another player's isn't back here
+            m_held.push_back({ event });
+            release(event.ms, world, out);
             if (event.monster.hasPos && !world.IsGuest() && !m_foundMonsters.count({ event.monster.group, event.monster.config }))
                 wantFloor(m_kinds.TypeOf(event.monster), event.monster.group, event.monster.pos, event.ms);
             break;
@@ -206,21 +230,77 @@ namespace Finds {
             it = m_backPoints.erase(it);
             changed = true;
         }
+        bool backNow = false;
         for (auto it = m_backObjects.begin(); it != m_backObjects.end();) {
             if (it->second.at > now) {
                 ++it;
                 continue;
             }
             m_foundObjects.erase(it->first);
+            m_foundMonsters.erase(it->first);
             it = m_backObjects.erase(it);
+            backNow = true;
         }
+        if (backNow)
+            remakeMaybe();
         if (changed)
             remake(now);
     }
 
-    // An object waiting to grow back that the World sees again is back already:
+    // An object waiting to come back that the World sees again is back already:
     // the game doesn't send a picked object before then. It can be found again.
     void Finder::seen(const World::Object& object, uint64_t ms, std::vector<Found>& out) {
+        seenAgain(object, m_links.TypeOf(object.gadget), ms, out);
+    }
+
+    static bool isMonster(const World::Event& event) {
+        return event.what == World::What::MonsterAppeared || event.what == World::What::MonsterLeft;
+    }
+
+    void Finder::release(uint64_t ms, const World::World& world, std::vector<Found>& out) {
+        if (m_held.empty())
+            return;
+        if (!world.KnowsWorld(ms)) {
+            if (m_held.size() > MAX_HELD)
+                m_held.erase(m_held.begin(), m_held.begin() + MAX_HELD / 2);
+            return;
+        }
+        if (!world.IsGuest())
+            for (const Held& held : m_held) {
+                const World::Event& e = held.event;
+                if (!held.sighting || e.ms < world.SceneMs())
+                    continue;
+                if (!isMonster(e)) {
+                    seen(e.object, e.ms, out);
+                    continue;
+                }
+                World::Object monster;
+                monster.gadget = e.monster.id;
+                monster.group = e.monster.group;
+                monster.config = e.monster.config;
+                monster.hasPos = e.monster.hasPos;
+                monster.pos = e.monster.pos;
+                seenAgain(monster, m_kinds.TypeOf(e.monster), e.ms, out);
+            }
+        m_held.clear();
+    }
+
+    void Finder::unsee(uint32_t group, uint32_t config) {
+        for (Held& held : m_held) {
+            const World::Event& e = held.event;
+            if (isMonster(e) ? e.monster.group == group && e.monster.config == config
+                             : e.object.group == group && e.object.config == config)
+                held.sighting = false;
+        }
+    }
+
+    void Finder::remakeMaybe() {
+        m_killedMaybe.clear();
+        for (const auto& [key, back] : m_backObjects)
+            m_killedMaybe.insert(back.maybe.begin(), back.maybe.end());
+    }
+
+    void Finder::seenAgain(const World::Object& object, int type, uint64_t ms, std::vector<Found>& out) {
         if (!object.group)
             return;
         const Key key = { object.group, object.config };
@@ -237,7 +317,7 @@ namespace Finds {
         found.gadget = object.gadget;
         found.group = object.group;
         found.config = object.config;
-        found.type = m_links.TypeOf(object.gadget);
+        found.type = type;
         int map = Links::MapOf(object.group);
         Scene::MapPos at;
         if (object.hasPos && map && Scene::ToMap(object.pos, map, at)) {
@@ -251,8 +331,10 @@ namespace Finds {
                 m_backPoints.erase(point);
             }
             m_backObjects.erase(own);
+            remakeMaybe();
         }
         m_foundObjects.erase(key);
+        m_foundMonsters.erase(key);
         if (given != m_givenObjects.end())
             m_givenObjects.erase(given);
         remake(now);
@@ -479,7 +561,7 @@ namespace Finds {
         out.byServer = regrow.needsServer();
         m_foundObjects.insert({ object.group, object.config });
         if (backAt)
-            m_backObjects[{ object.group, object.config }] = { backAt, {} };
+            m_backObjects[{ object.group, object.config }] = { backAt, {}, {} };
 
         const ItemCatalog::Point& point = *near.nearest;
         double clear = std::max(2 * near.distance, near.distance + Links::MARGIN);
@@ -531,11 +613,29 @@ namespace Finds {
         return fit;
     }
 
-    // The one map item of the enemy's kind where it was born. Nothing when that one is
-    // done already: the enemy came back, and the next map item is another's. Not sure
-    // when two fit or when another living enemy of the kind that may have one left was
-    // born about as near to it, and maybe none of them when one that fits was done
-    // before this run or it isn't known whose world it was.
+    // The time the game gave for the group when it's still to come, else how long it
+    // said the group takes. Else by what's in the group: with an elite the next daily
+    // reset, or a day when the server isn't known, never sooner than the reset. The 12
+    // hours can start before the kill, so it may be back sooner.
+    int64_t Finder::backAfterKill(uint32_t group, int64_t now, const World::World& world, bool& byServer) const {
+        const Learner::Respawn* said = world.RespawnOf(group);
+        bool daily = said ? said->interval == DAY : m_eliteGroups.count(group) > 0;
+        byServer = false;
+        if (said && said->at > now && said->at <= now + said->interval + CLOCK_OFF) {
+            byServer = daily;
+            return said->at;
+        }
+        if (!daily)
+            return now + (said ? said->interval : ENEMIES_BACK);
+        byServer = m_server != nullptr;
+        return m_server ? GameServer::nextReset(*m_server, now) : now + DAY;
+    }
+
+    // The one map item of the enemy's kind where it was born. Nothing when that one's
+    // enemy is waiting to come back: the next map item is another's. Not sure when two
+    // fit or when another living enemy of the kind may be its own: born about as near to
+    // it, or in another group and its own map items have it. Maybe none of them when one
+    // that fits was ticked without a kill found or it isn't known whose world it was.
     void Finder::killed(const World::Event& event, const World::World& world, std::vector<Found>& out) {
         const World::Monster& monster = event.monster;
         const Key key = { monster.group, monster.config };
@@ -550,7 +650,9 @@ namespace Finds {
         std::vector<const ItemCatalog::Point*> left;
         bool cameBack = false;
         for (const ItemCatalog::Point* p : fit.points) {
-            if (!m_taken.count(p->id))
+            if (m_growingTaken.count(p->id))
+                continue;
+            if (!m_taken.count(p->id) || fit.unique)
                 left.push_back(p);
             else if (!m_found.count(p->id) && !m_killedMaybe.count(p->id))
                 cameBack = true;
@@ -567,7 +669,10 @@ namespace Finds {
         found.x = at.x;
         found.y = at.y;
         found.type = type;
+        found.backAt = backAfterKill(monster.group, int64_t(event.ms / 1000), world, found.byServer);
         m_foundMonsters.insert(key);
+        Back& back = m_backObjects[key];
+        back = { found.backAt, {}, {} };
         for (const auto& [entity, other] : world.Monsters()) {
             const Key theirs = { other.group, other.config };
             Scene::MapPos there;
@@ -579,12 +684,17 @@ namespace Finds {
                 double distance = std::hypot(at.x - p->x, at.y - p->y);
                 return std::hypot(there.x - p->x, there.y - p->y) < std::max(2 * distance, distance + Links::MARGIN);
             });
-            if (!asNear)
+            // no further than two can be whose map items are the same
+            if (!asNear && (other.group == monster.group
+                    || std::hypot(at.x - there.x, at.y - there.y) > 4 * FAR_RADIUS + 2 * Links::MARGIN))
+                continue;
+            Fit its = fitOf(other.group, type, map, there.x, there.y);
+            if (!asNear && std::none_of(its.points.begin(), its.points.end(),
+                    [&](const ItemCatalog::Point* p) { return std::find(left.begin(), left.end(), p) != left.end(); }))
                 continue;
             // with its own map items done its kill is no find
-            Fit its = fitOf(other.group, type, map, there.x, there.y);
             if (!its.points.empty() && std::all_of(its.points.begin(), its.points.end(),
-                    [&](const ItemCatalog::Point* p) { return m_taken.count(p->id) > 0; }))
+                    [&](const ItemCatalog::Point* p) { return m_growingTaken.count(p->id) || (m_taken.count(p->id) && !its.unique); }))
                 continue;
             found.rivals.push_back(theirs);
         }
@@ -593,9 +703,13 @@ namespace Finds {
             found.point = left.front()->id;
             m_found.insert(found.point);
             m_taken.insert(found.point);
+            m_backPoints[found.point] = found.backAt;
+            m_growingTaken.insert(found.point);
+            back.points.push_back(found.point);
         } else {
             for (const ItemCatalog::Point* p : left) {
                 found.candidates.push_back(p->id);
+                back.maybe.push_back(p->id);
                 m_killedMaybe.insert(p->id);
             }
         }
@@ -682,7 +796,7 @@ namespace Finds {
         doneAgreed.clear();
         growingAll.clear();
         doneVersion++;
-        // done, and waiting to grow back, by every one of them
+        // done, and waiting to come back, by every one of them
         std::unordered_set<int32_t> waiting;
         bool first = true;
         for (auto& [owner, given] : doneBy) {
@@ -746,7 +860,7 @@ namespace Finds {
             points = { found.point };
         for (int32_t point : points) {
             Entry& entry = m_points[point];
-            // picked again after it grew back: the earlier pickups are over
+            // picked or killed again after it came back: the earlier ones are over
             if (entry.at <= now)
                 entry.objects.clear();
             entry.at = std::max(entry.at, found.backAt);
@@ -1047,7 +1161,7 @@ namespace Finds {
             for (const Found& f : found) {
                 std::cout << "Map items: " << howName(f.how) << " " << f.gadget << " at " << f.group << "/" << f.config << ", ";
                 if (f.how == How::Back) {
-                    std::cout << "grew back";
+                    std::cout << "came back";
                 } else if (f.point) {
                     std::cout << "point " << f.point;
                 } else {

@@ -141,20 +141,21 @@ namespace LuaFunctions {
     // x, y, object } and point, or when it can't tell which: maybe, the ones it
     // can be, nearest first, rivals, the objects about as near whose map item
     // it may be instead, and maybe_none = true when it may be none of them: its
-    // floor isn't known, or for an enemy one that fits was done before or it
-    // isn't known whose world it was. how is opened, picked_up, solved, used (a
+    // floor isn't known, or for an enemy one that fits was ticked without a
+    // kill found or it isn't known whose world it was. how is opened, picked_up, solved, used (a
     // viewpoint looked from), killed (an enemy, in the player's own world) or
     // back. object is the game's object as
     // "group/config", "" for a puzzle. A pickup also has item, the game's item
     // got, and back_at when it grows back (Unix seconds);
     // one that grows back by the server's clock isn't found while no server is
     // picked, and is left out for an extension without Game server, as its time
-    // would tell the server. A back find is an object waiting to grow back seen
-    // again, so back before its time: object, type and where, no point. Ids go
+    // would tell the server. A killed enemy has back_at too, up to a day later
+    // without a server or Game server. A back find is an object or an enemy
+    // waiting to come back seen again, so back before its time: object, type and where, no point. Ids go
     // up, also from one run to the next. The Finds trigger's changed is "new".
     sol::table GetFinds(sol::optional<uint64_t> after, sol::this_state state);
     // SetFindsDone(done, growing), with Map info: the point ids the extension has
-    // as done, and what waits to grow back, each { object, points, back_at } as
+    // as done, and what waits to come back, each { object, points, back_at } as
     // GetFinds gave it (object may be missing). The finds pass over what's done,
     // and a waiting object seen again comes as a back find. With more than one
     // extension only the points all of them have count. Called again it replaces

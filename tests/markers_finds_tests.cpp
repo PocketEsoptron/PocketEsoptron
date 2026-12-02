@@ -120,6 +120,19 @@ TEST_CASE("An enemy killed again after a restart waits once, for its one map ite
     CHECK_FALSE(m.maybe(82351));
 }
 
+TEST_CASE("An enemy's second, vaguer kill keeps the first one's find with the later time", "[markers]") {
+    Markers m;
+    m.run(R"(
+        found({ id = 1795365183884001, how = "killed", object = "133002242/806", maybe = { 82351, 82352 }, rivals = {},
+            back_at = math.floor(GetOSTimeMS() / 1000) + 100 })
+        found({ id = 1795365183884002, how = "killed", object = "133002242/806", maybe = {}, maybe_none = true, rivals = {},
+            back_at = math.floor(GetOSTimeMS() / 1000) + 5000 })
+        found({ id = 1795365183884003, how = "killed", object = "133002242/807", maybe = { 82351, 82352 }, rivals = {},
+            back_at = math.floor(GetOSTimeMS() / 1000) + 5000 })
+    )");
+    CHECK(m.collected() == std::set<int>{ 82351, 82352 });
+}
+
 TEST_CASE("The player's tick of a maybe takes the find, the other maybe isn't ticked", "[markers]") {
     Markers m;
     m.run(R"(
@@ -209,6 +222,56 @@ TEST_CASE("A grow-back tick comes off when the overlay sees its object again", "
     CHECK(m.lua.script("return finds.backAt(4620) == nil").get<bool>());
     // and stays off over a restart and past its old time
     m.run("start() clock = 1792200000000 finds.tick()");
+    CHECK(m.collected().empty());
+}
+
+TEST_CASE("An unsure find of a thing that comes back is let go at its time", "[markers]") {
+    Markers m;
+    m.run(R"(
+        clock = 1792007350000
+        camp = { id = 1792007349676001, how = "killed", type = 55, object = "133002342/342007", maybe = { 4058, 4095 },
+            rivals = { "133002342/342006" }, back_at = 1792050549 }
+        found(camp)
+    )");
+    CHECK(m.maybe(4058));
+    m.run("clock = 1792050548999 finds.tick()");
+    CHECK(m.maybe(4058));
+    m.run("clock = 1792050549000 finds.tick()");
+    CHECK_FALSE(m.maybe(4058));
+    CHECK(m.collected().empty());
+    // also after a restart
+    m.run("start() finds.tick()");
+    CHECK_FALSE(m.maybe(4058));
+}
+
+TEST_CASE("A tap on a map item a kill may be comes off when the enemy is back", "[markers]") {
+    Markers m;
+    m.run(R"(
+        clock = 1792007350000
+        found({ id = 1792007349676001, how = "killed", type = 55, object = "133002342/342007", maybe = { 4058, 4095 },
+            rivals = { "133002342/342006" }, back_at = 1792050549 })
+        collected.set(4058, true, "tap")
+    )");
+    CHECK(m.collected() == std::set<int>{ 4058 });
+    m.run("clock = 1792050549000 finds.tick()");
+    CHECK(m.collected().empty());
+}
+
+TEST_CASE("The enemies of a camp ticked together come off when they're back, each at once when it's seen again", "[markers]") {
+    Markers m;
+    m.run(R"(
+        clock = 1792007350000
+        local function kill(n, config, back)
+            found({ id = 1792007349676000 + n, how = "killed", type = 55, object = "133002242/" .. config,
+                maybe = { 82349, 82350 }, rivals = {}, back_at = back })
+        end
+        kill(1, 803, 1792050549)
+        kill(2, 804, 1792050559)
+    )");
+    CHECK(m.collected() == std::set<int>{ 82349, 82350 });
+    m.run("clock = 1792050549000 finds.tick()");
+    CHECK(m.collected() == std::set<int>{ 82349, 82350 });
+    m.run("clock = 1792050550000 found({ id = 1792050550000001, how = 'back', type = 55, object = '133002242/804' })");
     CHECK(m.collected().empty());
 }
 
