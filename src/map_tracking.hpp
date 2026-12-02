@@ -100,6 +100,10 @@ namespace MapTracking {
     extern bool detectZoomBar(const cv::Mat& image);
     // the zoom bar in a greyscale getZoomBarRect part, the template scaled to it
     extern bool zoomBarShows(const cv::Mat& grey, const cv::Mat& zoomTemplate);
+    // played with a controller the zoom bar has no + and -, only the bar
+    extern bool getControllerBarRect(HWND game, RECT& out);
+    // the bar in a greyscale getControllerBarRect part
+    extern bool controllerBarShows(const cv::Mat& grey);
 	extern void loadZoomTemplate();
     extern void zoombarDetectorLoop();
 

@@ -5,6 +5,8 @@
 #include "map_check.hpp"
 #include "settings.hpp"
 #include "helpers.hpp"
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -665,7 +667,8 @@ namespace MapTracking {
         }
     }
 
-    bool getZoomBarRect(HWND game, RECT& out)
+    // A part of the game's UI, given in a 2000x1125 game, on the screen
+    static bool gameUiRect(HWND game, double left, double top, double right, double bottom, RECT& out)
     {
         RECT client;
         if (!Capture::getClientRectOnScreen(game, client))
@@ -679,12 +682,49 @@ namespace MapTracking {
         double scale = std::min(h / 1125.0, w / 2000.0);
         double middle = h / 2.0;
 
-        out.left = client.left + (LONG)(37.5 * scale);
-        out.top = client.top + (LONG)(middle + (450 - 562.5) * scale);
-        out.right = client.left + (LONG)(62.5 * scale);
-        out.bottom = client.top + (LONG)(middle + (475 - 562.5) * scale);
+        out.left = client.left + (LONG)(left * scale);
+        out.top = client.top + (LONG)(middle + (top - 562.5) * scale);
+        out.right = client.left + (LONG)(right * scale);
+        out.bottom = client.top + (LONG)(middle + (bottom - 562.5) * scale);
 
         return out.right > out.left && out.bottom > out.top;
+    }
+
+    bool getZoomBarRect(HWND game, RECT& out)
+    {
+        return gameUiRect(game, 37.5, 450, 62.5, 475, out);
+    }
+
+    bool getControllerBarRect(HWND game, RECT& out)
+    {
+        return gameUiRect(game, 102, 500, 127, 625, out);
+    }
+
+    // The part in a 2160 high game is 48x240, the bar's light edges at x 13
+    // and 31 and its dark inside between them. A row counts when both edges
+    // are lighter than the inside, so the rows under the knob don't.
+    bool controllerBarShows(const cv::Mat& grey)
+    {
+        constexpr int WIDTH = 48, HEIGHT = 240;
+        constexpr int EDGE_OVER_INSIDE = 30;
+        constexpr double ROWS_SEEN = 0.6;
+        if (grey.empty())
+            return false;
+
+        cv::Mat part;
+        cv::resize(grey, part, cv::Size(WIDTH, HEIGHT), 0, 0, cv::INTER_AREA);
+        int rows = 0;
+        for (int y = 0; y < HEIGHT; y++) {
+            const uchar* row = part.ptr<uchar>(y);
+            int left = *std::max_element(row + 11, row + 17);
+            int right = *std::max_element(row + 29, row + 35);
+            std::array<uchar, 12> inside;
+            std::copy(row + 17, row + 29, inside.begin());
+            std::nth_element(inside.begin(), inside.begin() + 6, inside.end());
+            if (left - inside[6] >= EDGE_OVER_INSIDE && right - inside[6] >= EDGE_OVER_INSIDE)
+                rows++;
+        }
+        return rows >= ROWS_SEEN * HEIGHT;
     }
 
     // from the exe's resources, resources/app.rc
@@ -795,6 +835,13 @@ namespace MapTracking {
             Capture::Frame zoomFrame;
             if (Capture::grabGame(detectorGameWindowCache, detectorRectCache, zoomScreenshot, &zoomFrame)) {
                 bool open = detectZoomBar(zoomScreenshot);
+                RECT barRect;
+                cv::Mat barShot;
+                if (!open && getControllerBarRect(detectorGameWindowCache, barRect)
+                    && Capture::grabGame(detectorGameWindowCache, barRect, barShot)) {
+                    cv::cvtColor(barShot, barShot, cv::COLOR_BGR2GRAY);
+                    open = controllerBarShows(barShot);
+                }
                 seenOpen(open, zoomFrame.number);
                 if (open != previousOpen) {
                     previousOpen = open;

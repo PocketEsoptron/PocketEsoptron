@@ -428,6 +428,22 @@ TEST_CASE("the zoom bar at the game's height", "[game_ui]") {
     CHECK_FALSE(zoomBar("closed_1080"));
 }
 
+// The part getControllerBarRect gives, cut from 3840x2160 frames
+static bool controllerBar(const std::string& name) {
+    cv::Mat grey;
+    cv::cvtColor(readPicture(MapScreen::DATA / "zoom_bar" / (name + ".png")), grey, cv::COLOR_BGR2GRAY);
+    return MapTracking::controllerBarShows(grey);
+}
+
+TEST_CASE("the zoom bar played with a controller, the knob anywhere on it", "[game_ui]") {
+    CHECK(controllerBar("controller_knob_top"));
+    CHECK(controllerBar("controller_knob_middle"));
+    CHECK(controllerBar("controller_knob_bottom"));
+    // the open world in a dark forest, and the map with the mouse's zoom bar
+    CHECK_FALSE(controllerBar("controller_part_closed"));
+    CHECK_FALSE(controllerBar("controller_part_mouse_map"));
+}
+
 // A 1600x1200 window: its right side, 536 wide, back in a black frame
 static cv::Mat screen43(const std::string& name) {
     cv::Mat part = readPicture(MapScreen::DATA / "map_screen" / (name + ".png"));
