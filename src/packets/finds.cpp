@@ -692,12 +692,13 @@ namespace Finds {
                 double distance = std::hypot(at.x - p->x, at.y - p->y);
                 return std::hypot(there.x - p->x, there.y - p->y) < std::max(2 * distance, distance + Links::MARGIN);
             });
-            // no further than two can be whose map items are the same
-            if (!asNear && (other.group == monster.group
-                    || std::hypot(at.x - there.x, at.y - there.y) > 4 * FAR_RADIUS + 2 * Links::MARGIN))
+            // one of the camp born as near; one of another camp only when its own map items are
+            // among these, no further than two can be whose map items are the same
+            if (other.group == monster.group ? !asNear
+                    : std::hypot(at.x - there.x, at.y - there.y) > 4 * FAR_RADIUS + 2 * Links::MARGIN)
                 continue;
             Fit its = fitOf(other.group, type, map, there.x, there.y);
-            if (!asNear && std::none_of(its.points.begin(), its.points.end(),
+            if (other.group != monster.group && std::none_of(its.points.begin(), its.points.end(),
                     [&](const ItemCatalog::Point* p) { return std::find(left.begin(), left.end(), p) != left.end(); }))
                 continue;
             // with its own map items done its kill is no find

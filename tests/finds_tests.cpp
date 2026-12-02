@@ -840,6 +840,24 @@ TEST_CASE("The enemies of a camp wait while more than one map item fits them", "
     }
 }
 
+TEST_CASE("An enemy of another camp isn't a rival when its own map items are others", "[finds]") {
+    auto catalog = enemyPack();
+    if (!catalog)
+        SKIP("no items pack with the game's tables on this PC");
+    // three of camp 133709396, the four of camp 133709399 alive near by on their own map items
+    std::vector<Finds::Found> found = kills(play(DATA / "7.2-chimera-beetles.bin", catalog, known72()).found);
+    std::set<int32_t> beetles;
+    for (const Finds::Found& f : found) {
+        if (f.group != 133709396) continue;
+        CHECK(f.type == 845);
+        if (f.point) beetles.insert(f.point);
+        beetles.insert(f.candidates.begin(), f.candidates.end());
+        for (const auto& [group, config] : f.rivals)
+            CHECK(group == 133709396);
+    }
+    CHECK(beetles == std::set<int32_t>{ 104364, 104365, 104366 });
+}
+
 TEST_CASE("No kill is found in another player's world, and they are again back home", "[finds]") {
     auto catalog = enemyPack();
     if (!catalog)
