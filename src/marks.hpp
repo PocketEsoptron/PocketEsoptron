@@ -66,10 +66,11 @@ namespace Marks {
 
     // Points the overlay itself saw picked up and grown back by now (its own
     // finds, never an extension's word): a change that unmarks only those
-    // isn't asked about. unmarked hears them once they're off.
+    // isn't asked about, on every site in turn. marked hears the points a
+    // change marked again.
     struct GrownBack {
         std::function<bool(const std::set<int64_t>&)> all;
-        std::function<void(const std::set<int64_t>&)> unmarked;
+        std::function<void(const std::set<int64_t>&)> marked;
     };
     void SetGrownBack(GrownBack grownBack);
 

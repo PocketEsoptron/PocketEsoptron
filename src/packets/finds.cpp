@@ -842,7 +842,7 @@ namespace Finds {
 
     bool GrowingRecord::Add(const Found& found, int64_t now) {
         bool changed = false;
-        // let go of the ones never unmarked
+        // let go of the ones never marked again
         for (auto it = m_points.begin(); it != m_points.end();) {
             if (it->second.at < now - FORGET) {
                 it = m_points.erase(it);
@@ -890,11 +890,15 @@ namespace Finds {
         return true;
     }
 
-    bool GrowingRecord::Unmarked(const std::set<int64_t>& points) {
+    bool GrowingRecord::Marked(const std::set<int64_t>& points, int64_t now) {
         bool changed = false;
-        for (int64_t point : points)
-            if (point >= 1 && point <= INT32_MAX)
-                changed = m_points.erase((int32_t)point) > 0 || changed;
+        for (int64_t point : points) {
+            auto it = point >= 1 && point <= INT32_MAX ? m_points.find((int32_t)point) : m_points.end();
+            if (it != m_points.end() && it->second.at <= now) {
+                m_points.erase(it);
+                changed = true;
+            }
+        }
         return changed;
     }
 
@@ -959,9 +963,9 @@ namespace Finds {
         return growing.AllBack(points, unixNow());
     }
 
-    void Unmarked(const std::set<int64_t>& points) {
+    void Marked(const std::set<int64_t>& points) {
         std::lock_guard lock(growingMutex);
-        if (growing.Unmarked(points))
+        if (growing.Marked(points, unixNow()))
             saveGrowing();
     }
 

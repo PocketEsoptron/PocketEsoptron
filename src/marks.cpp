@@ -791,12 +791,17 @@ namespace Marks {
                 }
                 work->result.ok = work->result.site == Site::HoyolabMap ? writeHoyolab(*work, *catalog) : writeAppsample(*work);
             }
-            std::set<int64_t> off;
+            std::set<int64_t> on;
             for (Work* work : ready) {
                 if (!work->result.ok) continue;
-                for (int64_t own : work->plan.remove) off.insert(ourId(*work, own));
+                for (int64_t own : work->plan.add) on.insert(ourId(*work, own));
+                // the asked ones the site had marked already
+                if (request.action == Action::Change)
+                    for (int64_t id : request.add)
+                        if (std::find(work->result.skipped.begin(), work->result.skipped.end(), id) == work->result.skipped.end())
+                            on.insert(id);
             }
-            if (!off.empty() && back.unmarked) back.unmarked(off);
+            if (!on.empty() && back.marked) back.marked(on);
         }
 
         for (Work& work : works) wipe(work.login);

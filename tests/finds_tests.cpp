@@ -651,7 +651,7 @@ TEST_CASE("The learned file's votes come back, and one that doesn't read is kept
     std::filesystem::remove_all(folder);
 }
 
-TEST_CASE("The overlay's own record says a picked Starconch grew back only once it has, and lets it go when unmarked", "[finds]") {
+TEST_CASE("The overlay's own record says a picked Starconch grew back only once it has, and lets it go when marked again", "[finds]") {
     std::filesystem::path folder;
     for (const std::filesystem::path& recording : RecordedMessages::recordings())
         if (recording.filename() == "2026-10-14_21-47") folder = recording;
@@ -689,10 +689,18 @@ TEST_CASE("The overlay's own record says a picked Starconch grew back only once 
     CHECK(record.Add(again, picked + 3600));
     CHECK(record.AllBack({ 4620 }, picked + 3600));
 
-    // unmarked: nothing to vouch for any more
-    CHECK(record.Unmarked({ 4620 }));
+    // unmarked on one site, it still vouches for the next
+    CHECK(record.AllBack({ 4620 }, back));
+    // marked again: nothing to vouch for any more
+    CHECK(record.Marked({ 4620 }, back));
     CHECK_FALSE(record.AllBack({ 4620 }, back));
-    CHECK_FALSE(record.Unmarked({ 4620 }));
+    CHECK_FALSE(record.Marked({ 4620 }, back));
+
+    // one still to come back is a new find's, marking it keeps it
+    Finds::GrowingRecord fresh;
+    for (const Finds::Found& f : found) fresh.Add(f, picked);
+    CHECK_FALSE(fresh.Marked({ 4620 }, picked + 60));
+    CHECK(fresh.AllBack({ 4620 }, back));
 }
 
 TEST_CASE("Three rocks on the same three map items: any of them seen again makes the map items back", "[finds]") {

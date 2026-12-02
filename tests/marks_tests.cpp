@@ -689,40 +689,61 @@ TEST_CASE("Marks_Start asks the player before unmarking several, the answer deci
     TestExtension::unloadAll();
 }
 
-TEST_CASE("unmarking several the overlay's own finds say grew back isn't asked, a list with one more is") {
+TEST_CASE("unmarking several the overlay's own finds say grew back isn't asked on either site, a list with one more is") {
     Asks::clear();
     Running run;
-    std::set<int64_t> heard;
-    const std::set<int64_t> grown = { 17630, 17631 };
+    // like the overlay's record: vouches until a point is marked again
+    std::set<int64_t> grown = { 17630, 17631 };
     struct Unset {
         ~Unset() { Marks::SetGrownBack({}); }
     } unset;
     Marks::SetGrownBack({
         [&](const std::set<int64_t>& points) { return std::includes(grown.begin(), grown.end(), points.begin(), points.end()); },
-        [&](const std::set<int64_t>& points) { heard.insert(points.begin(), points.end()); } });
+        [&](const std::set<int64_t>& points) { for (int64_t p : points) grown.erase(p); } });
     Extensions::Extension* ext = TestExtension::load("marks_grown", "function Init() end");
     REQUIRE(ext);
     Extensions::allow(*ext, Permission::HoyolabMapAccount);
+    Extensions::allow(*ext, Permission::AppsampleAccount);
     Extensions::runInit(*ext);
     sol::state& lua = *ext->luaState;
-    auto unmark = [&](const char* ids) {
+    auto change = [&](const char* site, const char* add, const char* remove) {
         REQUIRE(TestExtension::run(ext, std::string(R"(
             _G.done = nil
-            Marks_Start("hoyolab_map", "change", {}, )") + ids + R"(, function(result) _G.done = result end)
+            Marks_Start(")") + site + R"(", "change", )" + add + ", " + remove + R"(, function(result) _G.done = result end)
         )"));
         auto started = std::chrono::steady_clock::now();
         while (lua["done"] == sol::lua_nil && Asks::queue().empty() && std::chrono::steady_clock::now() - started < std::chrono::seconds(5))
             TestExtension::turn();
     };
+    auto unmark = [&](const char* ids) { change("hoyolab_map", "{}", ids); };
 
+    // the sync sends each site its own job: neither asks
     run.sites.hoyolab[2] = { 17629, 17630, 17631 };
+    run.sites.appsample = { 20503, 20504 };
     unmark("{ 17631, 17630 }");
     CHECK(Asks::queue().empty());
     sol::table done = lua["done"];
     REQUIRE(done.valid());
     CHECK(done["hoyolab_map"]["removed"].get<int>() == 2);
     CHECK(run.sites.hoyolab[2] == std::set<int64_t>{ 17629 });
-    CHECK(heard == grown);
+    change("appsample", "{}", "{ 17631, 17630 }");
+    CHECK(Asks::queue().empty());
+    done = lua["done"];
+    REQUIRE(done.valid());
+    CHECK(done["appsample"]["removed"].get<int>() == 2);
+    CHECK(run.sites.appsample.empty());
+    CHECK(grown == std::set<int64_t>{ 17630, 17631 });
+
+    // marked again: no longer vouched for, also when the site had it marked
+    change("hoyolab_map", "{ 17630 }", "{}");
+    CHECK(grown == std::set<int64_t>{ 17631 });
+    change("hoyolab_map", "{ 17631 }", "{}");
+    CHECK(run.sites.hoyolab[2].count(17631));
+    grown = { 17631 };
+    change("hoyolab_map", "{ 17631 }", "{}");
+    CHECK(grown.empty());
+    run.sites.appsample.clear();
+    grown = { 17630, 17631 };
 
     // one it didn't find picked: the player is asked about all of them
     run.sites.hoyolab[2] = { 17629, 17630, 17631 };

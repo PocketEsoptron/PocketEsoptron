@@ -280,14 +280,15 @@ namespace Finds {
         bool Add(const Found& found, int64_t now);
         // every one of the points is in it and back by now
         bool AllBack(const std::set<int64_t>& points, int64_t now) const;
-        // false when none of them was in it
-        bool Unmarked(const std::set<int64_t>& points);
+        // lets go of the ones back by now: marked again, they aren't back any
+        // more. One still to come back is a new find's. False when it changed nothing.
+        bool Marked(const std::set<int64_t>& points, int64_t now);
         std::string ToJson() const;
         // ones back longer than FORGET ago are left out
         void FromJson(const std::string& text, int64_t now);
         size_t Size() const { return m_points.size(); }
 
-        // one never unmarked is let go after this long back, in seconds
+        // one never marked again is let go after this long back, in seconds
         static constexpr int64_t FORGET = 30 * 24 * 3600;
 
     private:
@@ -300,7 +301,7 @@ namespace Finds {
     };
     // the running record (growing-finds.json in the data folder), by the clock now
     extern bool AllGrownBack(const std::set<int64_t>& points);
-    extern void Unmarked(const std::set<int64_t>& points);
+    extern void Marked(const std::set<int64_t>& points);
 
     // AutoTypes of the items pack in use and of what the running Finder learned,
     // none while the game's traffic isn't read or the pack has no game tables,
