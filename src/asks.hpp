@@ -94,4 +94,8 @@ namespace Asks {
 
 	// the window, drawn over the menu
 	void draw(bool mapOpen, bool menuOpen);
+	// The controller reached the question: its first button gets the
+	// highlight in the next draw. A question that comes up while the
+	// controller moves the highlight gets it by itself.
+	void PadFocus();
 }

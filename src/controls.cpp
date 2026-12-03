@@ -815,6 +815,29 @@ namespace Controls {
         draw->AddRectFilled(ImVec2(x - handle / 2, middle - handleHeight / 2), ImVec2(x + handle / 2, middle + handleHeight / 2), Color(theme.accent), handle / 2);
     }
 
+    static int valueStep = 0;
+    static double valueHeldMs = 0;
+
+    void StepValue(int step, double heldMs) {
+        valueStep = step;
+        valueHeldMs = heldMs;
+    }
+
+    void KeepTextBoxesShut() {
+        if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) == 0) return;
+        ImGuiContext& g = *GImGui;
+        if (g.NavActivateFlags & (ImGuiActivateFlags_FromTabbing | ImGuiActivateFlags_FromFocusApi))
+            g.NavActivateId = g.NavActivateDownId = g.NavActivatePressedId = 0;
+    }
+
+    // how many of its steps a slider moves for one LB/RB press or repeat
+    static double stepsHeld(double range, double step) {
+        // a repeat comes every 80 ms, so 25 of them pass a whole slider in 2 s
+        const double SLOW_MS = 1000, FAST_AFTER_MS = 2000, FASTEST = 25;
+        double ramp = std::clamp((valueHeldMs - SLOW_MS) / (FAST_AFTER_MS - SLOW_MS), 0.0, 1.0);
+        return std::max(1.0, std::round(range / FASTEST / step * ramp));
+    }
+
     Result Number(const char* label, double& value, const NumberOptions& options) {
         Result result;
         ImGui::PushID(label);
@@ -852,6 +875,16 @@ namespace Controls {
                 value = Fit(value, options);
                 result.changed = true;
             }
+            if (valueStep != 0 && ImGui::IsItemActive()) {
+                double by = StepFor(options);
+                double next = Fit(value + valueStep * by * stepsHeld(max - min, by), options);
+                if (next != value) {
+                    result.changed = true;
+                    ImGui::MarkItemEdited(ImGui::GetItemID());
+                }
+                value = next;
+                valueStep = 0;
+            }
             if (ownSlider) {
                 ImGui::PopStyleVar();
                 ImGui::PopStyleColor(5);
@@ -864,12 +897,15 @@ namespace Controls {
             ImGui::SameLine();
         }
         double step = StepFor(options);
+        // with a slider, the slider is the row's one stop for LB/RB
+        if (slider) ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         stepButton("-", -step, value, options, result);
         ImGui::SameLine(0, gap);
         numberBox(value, options, result);
         if (options.dotted && !slider) CornerDot(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetStyle().FrameRounding);
         ImGui::SameLine(0, gap);
         stepButton("+", step, value, options, result);
+        if (slider) ImGui::PopItemFlag();
         resetLast(place, hasReset, reset);
         endRow(row);
         ImGui::PopID();
@@ -881,6 +917,9 @@ namespace Controls {
 
     // the risky button asking "Sure?", one at a time
     static ImGuiID asking = 0;
+    // the risky button the controller's highlight goes back to once its
+    // question is answered
+    static ImGuiID highlightBack = 0;
     // a question not drawn last frame is dropped, e.g. the page changed
     static int askedFrame = -1;
 
@@ -989,7 +1028,7 @@ namespace Controls {
         // the click over the card, padding and all; the row's own size after
         ImVec2 cardMin(row.start.x, row.start.y), cardSize(row.width, height + row.pad.y * 2);
         ImGui::SetCursorScreenPos(cardMin);
-        bool clicked = ImGui::InvisibleButton("##row", cardSize);
+        bool clicked = ImGui::InvisibleButton("##row", cardSize, ImGuiButtonFlags_EnableNav);
         bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         if (clicked) {
             *value = !*value;
@@ -1085,7 +1124,7 @@ namespace Controls {
                 // Material 3's checkbox: an 18 dp box with 2 dp corners in the
                 // middle of its 40 dp touch area, outlined while off, filled
                 // with the accent and a tick while on; a round state layer
-                if (ImGui::InvisibleButton("##box", ImVec2(side, side))) {
+                if (ImGui::InvisibleButton("##box", ImVec2(side, side), ImGuiButtonFlags_EnableNav)) {
                     *value = !*value;
                     clicked = true;
                     ImGui::MarkItemEdited(ImGui::GetItemID());
@@ -1639,6 +1678,12 @@ namespace Controls {
             bool yes = ImGui::Button("Yes");
             ImGui::PopStyleColor();
             ImGui::SameLine();
+            // with the controller the highlight starts on No
+            bool pad = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) != 0;
+            if (pad && ImGui::GetFocusID() == id) {
+                ImGui::SetKeyboardFocusHere();
+                highlightBack = id;
+            }
             bool no = ImGui::Button("No");
             ImGui::PopID();
             if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) asking = 0;
@@ -1685,8 +1730,14 @@ namespace Controls {
         ImGui::EndDisabled();
         if (options.dotted) CornerDot(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetStyle().FrameRounding);
         ImGui::PopStyleColor(colors);
+        if (highlightBack == id) {
+            highlightBack = 0;
+            // only right after its question, not on a later visit
+            if (askedFrame >= ImGui::GetFrameCount() - 1) ImGui::SetKeyboardFocusHere(-1);
+        }
         if (pressed && options.look == Look::Risky) {
             asking = id;
+            highlightBack = 0;
             askedFrame = ImGui::GetFrameCount();
             return false;
         }
@@ -1871,6 +1922,19 @@ namespace Controls {
         tabsToOpen[id] = name;
     }
 
+    static int tabStep = 0;
+
+    void StepTab(int step) {
+        tabStep = step;
+    }
+
+    // the highlight goes to the first piece under the tab row
+    static void highlightTabStart(bool stepped) {
+        if (!stepped) return;
+        ImGui::SetKeyboardFocusHere();
+        ImGui::SetNavCursorVisible(true);
+    }
+
     int Tabs(const char* id, const std::vector<std::string>& names, const std::vector<bool>& dotted) {
         if (names.empty()) return 0;
         ImGui::PushID(id);
@@ -1881,10 +1945,18 @@ namespace Controls {
             if (named != names.end()) open = (int)(named - names.begin());
             tabsToOpen.erase(asked);
         }
+        bool stepped = false;
+        if (tabStep != 0) {
+            int was = open;
+            open = std::clamp(open + tabStep, 0, (int)names.size() - 1);
+            stepped = open != was;
+            tabStep = 0;
+        }
         if (isMaterial()) {
             open = materialTabs(names, dotted, open);
             keepTab(names, open);
             ImGui::PopID();
+            highlightTabStart(stepped);
             return open;
         }
         Theme theme = GetTheme();
@@ -1924,6 +1996,7 @@ namespace Controls {
         ImGui::ItemSize(ImVec2(0, theme.gap * 0.5f));
         keepTab(names, open);
         ImGui::PopID();
+        highlightTabStart(stepped);
         return open;
     }
 
@@ -2004,7 +2077,7 @@ namespace Controls {
                 }
             }
             ImGui::PushID(i);
-            if (ImGui::InvisibleButton("##segment", ImVec2(width, height))) open = i;
+            if (ImGui::InvisibleButton("##segment", ImVec2(width, height), ImGuiButtonFlags_EnableNav)) open = i;
             ImGui::PopID();
             boxes.push_back(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
             hovers.push_back(ImGui::IsItemHovered());
@@ -2137,7 +2210,7 @@ namespace Controls {
         if (material && !below.lines.empty()) rowHeight = 72 * dp();
         float block = lineHeight * lines.size() + below.height();
         float height = std::max(rowHeight, block + font * 1.2f);
-        bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
+        bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
         bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         if (cut) Tooltip(shown.c_str());
         ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
@@ -2183,7 +2256,7 @@ namespace Controls {
         SummaryLines below = summaryLines(summary, width - pad * 2, true);
         // room above, so a head reads as the start of a new group
         float height = lineHeight * lines.size() + below.height() + font * 1.1f;
-        bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
+        bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
         bool hovered = ImGui::IsItemHovered();
         if (cut) Tooltip(shownLabel(label).c_str());
         ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
@@ -2235,7 +2308,7 @@ namespace Controls {
         if (!apple) ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 1.1f, font * 0.8f));
         ImGui::BeginChild(ImHashStr("##part", 0, id), ImVec2(0, 0),
-            ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
+            ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleVar();
         openParts.push_back(ImGui::GetCurrentWindow());
@@ -2474,7 +2547,7 @@ namespace Controls {
         float right = max.x - pad + size * 0.25f - (row.folder ? folderArrowRoom() : 0);
         ImVec2 boxMin(right - size, middle - size / 2), boxMax(right, middle + size / 2);
         bool overDots = ImGui::IsMouseHoveringRect(boxMin, boxMax);
-        pageMenuAsked = (clicked && overDots) || ImGui::IsItemClicked(ImGuiMouseButton_Right);
+        pageMenuAsked = (clicked && overDots) || ItemMenuAsked();
         if (hovered) {
             ImVec2 center((boxMin.x + boxMax.x) / 2, middle);
             if (overDots) draw->AddCircleFilled(center, size / 2, Color(Faded(GetTheme().text, 0.1f)));
@@ -2482,6 +2555,19 @@ namespace Controls {
             for (int i = -1; i <= 1; i++) draw->AddCircleFilled(ImVec2(center.x + gap * i, center.y), radius, color);
         }
         return clicked && !pageMenuAsked;
+    }
+
+    // the frame Menu+Up asked in, for the item holding the highlight then
+    static int itemMenuFrame = -1;
+
+    void AskItemMenu() {
+        itemMenuFrame = ImGui::GetFrameCount() + 1;
+    }
+
+    bool ItemMenuAsked() {
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) return true;
+        ImGuiID id = ImGui::GetItemID();
+        return itemMenuFrame == ImGui::GetFrameCount() && id != 0 && id == GImGui->NavId;
     }
 
     bool PageMenuAsked() {
@@ -2600,7 +2686,7 @@ namespace Controls {
         float block = lineHeight * lines.size() + below.height();
         // Apple's 32 px row at 14 px text
         float height = std::max(font * 32 / 14, block + font * 0.6f);
-        bool clicked = ImGui::InvisibleButton("##page", ImVec2(width, height));
+        bool clicked = ImGui::InvisibleButton("##page", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
         bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         if (cut) Tooltip(label);
         ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
@@ -2666,7 +2752,7 @@ namespace Controls {
         SummaryLines below = summaryLines(summary, width - textX - pad - DotRoom() - arrow, false);
         float block = lineHeight * lines.size() + below.height();
         float height = std::max(56 * d, block + 16 * d);
-        bool clicked = ImGui::InvisibleButton("##page", ImVec2(width, height));
+        bool clicked = ImGui::InvisibleButton("##page", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
         bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         if (cut) Tooltip(label);
         ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
@@ -2724,7 +2810,7 @@ namespace Controls {
         SummaryLines below = summaryLines(summary, width - textX - pad - DotRoom() - arrow, false);
         float block = lineHeight * lines.size() + below.height();
         float height = std::max(font * 2.6f, block + font * 0.9f);
-        bool clicked = ImGui::InvisibleButton("##page", ImVec2(width, height));
+        bool clicked = ImGui::InvisibleButton("##page", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
         bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         if (cut) Tooltip(label);
         ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();

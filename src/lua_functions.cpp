@@ -19,6 +19,7 @@
 #include "triggers.hpp"
 #include "key_choices.hpp"
 #include "settings.hpp"
+#include <imgui_internal.h>
 #include "notices.hpp"
 #include "screen_pictures.hpp"
 #include "packets/finds.hpp"
@@ -432,7 +433,7 @@ namespace LuaFunctions {
 		bool clicked = false;
 		bool hovered = false;
 		if (clickable) {
-			clicked = ImGui::InvisibleButton("image", size);
+			clicked = ImGui::InvisibleButton("image", size, ImGuiButtonFlags_EnableNav);
 			hovered = ImGui::IsItemHovered();
 			if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 		}
@@ -574,6 +575,21 @@ namespace LuaFunctions {
 
 	// the open item of each extension's side lists, by folder and list id, kept by name
 	static std::map<std::string, std::string> sideListOpen;
+	// the controller's way in and out of the part beside a side list: Menu on
+	// an item opens it and puts the highlight beside it, View goes back to it
+	static std::string padIntoSide, padBackToSide;
+	// the part beside each side list, by its window, to the list's key
+	static std::map<ImGuiID, std::string> besideKeys;
+
+	bool PadLeaveSideList() {
+		for (ImGuiWindow* window = GImGui->NavWindow; window; window = window->ParentWindow) {
+			auto found = besideKeys.find(window->ID);
+			if (found == besideKeys.end()) continue;
+			padBackToSide = found->second;
+			return true;
+		}
+		return false;
+	}
 
 	// ImGUI_SideList(id, items) draws items down the page's side as the menu's own
 	// page list and gives the open one's number, from 1. items: { { name = "Chests",
@@ -631,11 +647,18 @@ namespace LuaFunctions {
 
 		ImGui::PushID(("##side" + id).c_str());
 		if (beside) {
-			ImGui::BeginChild("list", ImVec2(width, height), 0, ImGuiWindowFlags_NoBackground);
+			ImGui::BeginChild("list", ImVec2(width, height), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, font * 0.2f));
 			for (size_t i = 0; i < list.size(); i++) {
 				ImGui::PushID((int)i);
-				if (Controls::PageButton(list[i].name.c_str(), i == open, list[i].icon, false, 0, list[i].summary, list[i].glyph, false, true)) open = i;
+				if (Controls::PageButton(list[i].name.c_str(), i == open, list[i].icon, false, 0, list[i].summary, list[i].glyph, false, true)) {
+					open = i;
+					if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) padIntoSide = key;
+				}
+				if (padBackToSide == key && i == open) {
+					ImGui::SetKeyboardFocusHere(-1);
+					padBackToSide.clear();
+				}
 				ImGui::PopID();
 				if (list[i].line) {
 					// a thin line in the look's line colour, with room around it
@@ -664,7 +687,14 @@ namespace LuaFunctions {
 		sideListOpen[key] = list[open].name;
 		if (beside) {
 			ImGui::SameLine(0, font);
+			// not flattened: LB/RB on the page pass it by, Menu on an item goes in
 			ImGui::BeginChild(("##beside" + id).c_str(), ImVec2(0, height), 0, ImGuiWindowFlags_NoBackground);
+			besideKeys[ImGui::GetCurrentWindow()->ID] = key;
+			if (padIntoSide == key) {
+				ImGui::SetKeyboardFocusHere();
+				ImGui::SetNavCursorVisible(true);
+				padIntoSide.clear();
+			}
 			ext->sideList = true;
 		}
 		return sol::make_object(state, (int)open + 1);
@@ -725,9 +755,9 @@ namespace LuaFunctions {
 		sol::variadic_results out;
 		if (!inMenu("ImGUI_RightClick")) return out;
 		std::string popup = "##rightclick" + id;
-		if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
-			&& ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()))
-			ImGui::OpenPopup(popup.c_str());
+		bool mouse = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
+			&& ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+		if (mouse || Controls::ItemMenuAsked()) ImGui::OpenPopup(popup.c_str());
 		if (!ImGui::BeginPopup(popup.c_str())) return out;
 		for (const RightClickItem& item : rightClickItems(items, true)) {
 			if (item.inside.empty()) {

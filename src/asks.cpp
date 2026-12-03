@@ -384,6 +384,12 @@ namespace Asks {
 		if (Controls::Button("Cancel")) { answered = Answer::NotNow; done = true; }
 	}
 
+	static bool padFocus = false;
+
+	void PadFocus() {
+		padFocus = true;
+	}
+
 	void draw(bool mapOpen, bool menuOpen) {
 		const Ask* ask = showing(mapOpen, menuOpen);
 		if (!ask) return;
@@ -395,13 +401,19 @@ namespace Asks {
 
 		ImGuiIO& io = ImGui::GetIO();
 		ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+		bool highlightFirst = padFocus || (!ask->shown && (io.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard));
+		padFocus = false;
 		// focused when it comes up, not every frame, so a text box keeps it
-		if (!ask->shown) {
+		if (!ask->shown || highlightFirst) {
 			ImGui::SetNextWindowFocus();
 			waiting.front().shown = true;
 		}
 		ImGui::Begin("##question", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+		if (highlightFirst) {
+			ImGui::SetKeyboardFocusHere();
+			ImGui::SetNavCursorVisible(true);
+		}
 		// a window drawn after the menu stays over it, under its own open drop-down
 		bool listOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 		if (!listOpen) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());

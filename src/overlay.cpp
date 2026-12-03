@@ -7,6 +7,7 @@
 #include "notices.hpp"
 #include "controls.hpp"
 #include "keybindings.hpp"
+#include "controller.hpp"
 #include "extensions.hpp"
 #include "lua_functions.hpp"
 #include "asks.hpp"
@@ -39,6 +40,7 @@
 #include <iostream>
 #include <string>
 #include <algorithm>
+#include <chrono>
 #include <vector>
 
 namespace Overlay {
@@ -1405,6 +1407,116 @@ namespace Overlay {
         return Controls::PageIcon::None;
     }
 
+    // Where the controller's highlight is in the menu, None while the mouse is
+    // used. The highlight is ImGui's keyboard navigation, driven with key events.
+    enum class PadArea { None, List, Page };
+    static PadArea padArea = PadArea::None;
+    // where DrawMenu puts the highlight on its next frame
+    static PadArea padMoveTo = PadArea::None;
+    // Menu+LB/RB: the page before or after in the list, or the tab on a page
+    static int padPageStep = 0;
+    // what holds the highlight in the page list, as of the last frame
+    enum class PadSpot { Other, Page, OpenFolder, ClosedFolder };
+    static PadSpot padSpot = PadSpot::Other;
+    // the page holding it, for Menu to open
+    static int padSpotPage = -1;
+
+    static void tapKey(ImGuiKey key, bool shift = false) {
+        if (shift) Overlay::IO->AddKeyEvent(ImGuiMod_Shift, true);
+        Overlay::IO->AddKeyEvent(key, true);
+        Overlay::IO->AddKeyEvent(key, false);
+        if (shift) Overlay::IO->AddKeyEvent(ImGuiMod_Shift, false);
+    }
+
+    static void padInMenu(const ControllerButtons::Event& event) {
+        using namespace ControllerButtons;
+        bool step = event.button == LB || event.button == RB;
+        // the first press only shows the highlight
+        if (padArea == PadArea::None) {
+            if (event.kind == Event::Press) padMoveTo = PadArea::List;
+            return;
+        }
+        // Menu is the shift key: with LB/RB the page or tab, with Up the
+        // highlighted item's menu
+        if (step && event.withMenu) {
+            if (event.kind == Event::Press) padPageStep = event.button == LB ? -1 : 1;
+            return;
+        }
+        if (event.button == Up && event.withMenu) {
+            if (event.kind == Event::Press) Controls::AskItemMenu();
+            return;
+        }
+        // a slider taken in with Menu, until Menu or View lets go of it
+        ImGuiContext& g = *GImGui;
+        bool changing = g.ActiveId != 0;
+        // a text box the mouse opened for typing: Menu or View closes it
+        if (changing && g.InputTextState.ID == g.ActiveId) {
+            if (event.kind == Event::Press && (event.button == Menu || event.button == View)) tapKey(ImGuiKey_Escape);
+            return;
+        }
+        // the controller can't type, so Menu and Up leave a text box closed
+        bool textBox = (g.NavIdItemFlags & ImGuiItemFlags_Inputable) != 0;
+        if (step) {
+            static auto heldSince = std::chrono::steady_clock::now();
+            auto now = std::chrono::steady_clock::now();
+            if (event.kind == Event::Press) heldSince = now;
+            double heldMs = std::chrono::duration<double, std::milli>(now - heldSince).count();
+            if (changing) Controls::StepValue(event.button == LB ? -1 : 1, heldMs);
+            else tapKey(ImGuiKey_Tab, event.button == LB);
+            return;
+        }
+        if (event.kind != Event::Press) return;
+        if (changing && event.button == View) {
+            tapKey(ImGuiKey_Space);
+            return;
+        }
+        // an item's menu: Menu picks, View closes it
+        if (GImGui->OpenPopupStack.Size > 0) {
+            if (event.button == View) tapKey(ImGuiKey_Escape);
+            else if (!textBox) tapKey(ImGuiKey_Space);
+            return;
+        }
+        switch (event.button) {
+        case Up: if (!textBox) tapKey(ImGuiKey_Space); break;
+        case Menu:
+            // in the list: into the highlighted page, a folder opens or closes
+            if (padArea == PadArea::List && padSpot == PadSpot::Page) {
+                activeTab = padSpotPage;
+                padMoveTo = PadArea::Page;
+            }
+            else if (padArea == PadArea::List) {
+                if (padSpot != PadSpot::Other) tapKey(ImGuiKey_Space);
+            }
+            else if (!textBox) tapKey(ImGuiKey_Space);
+            break;
+        case View:
+            if (padArea == PadArea::Page && LuaFunctions::PadLeaveSideList()) break;
+            if (padArea == PadArea::Page) padMoveTo = PadArea::List;
+            else SetMenuOpen(false);
+            break;
+        default: break;
+        }
+    }
+
+    // the mouse takes over from the controller
+    static void leavePad() {
+        padArea = padMoveTo = PadArea::None;
+        padPageStep = 0;
+        Overlay::IO->ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+        ImGui::SetNavCursorVisible(false);
+    }
+
+    // the order the page list shows the pages in, folders' pages included
+    static std::vector<int> pageOrder(const std::vector<PageOrder::Item>& list, const std::map<std::string, size_t>& byKey) {
+        std::vector<int> order;
+        for (int own = 0; own < OwnPages; own++) order.push_back(own);
+        for (const auto& item : list) {
+            if (!item.folder) order.push_back((int)byKey.at(item.key) + OwnPages);
+            else for (const auto& key : item.inside) order.push_back((int)byKey.at(key) + OwnPages);
+        }
+        return order;
+    }
+
     static void DrawMenu() {
         float font = ImGui::GetFontSize();
         ImGui::SetNextWindowPos(ImVec2(font * 4, font * 4), ImGuiCond_FirstUseEver);
@@ -1475,6 +1587,19 @@ namespace Overlay {
         }
         pageList = PageOrder::Arrange(pageList, present);
 
+        if (padMoveTo != PadArea::None) Overlay::IO->ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        if (padPageStep != 0 && padArea == PadArea::List) {
+            std::vector<int> order = pageOrder(pageList, byKey);
+            auto at = std::find(order.begin(), order.end(), activeTab);
+            if (at != order.end()) {
+                int next = std::clamp((int)(at - order.begin()) + padPageStep, 0, (int)order.size() - 1);
+                activeTab = order[next];
+                padMoveTo = PadArea::List;
+            }
+        }
+        if (padPageStep != 0 && padArea == PadArea::Page) Controls::StepTab(padPageStep);
+        padPageStep = 0;
+
         // shown only once the list is longer than the window
         static bool listScrolls = false;
         float sidebarWidth = sidebarMin;
@@ -1501,6 +1626,8 @@ namespace Overlay {
         sidebarWidth = std::clamp(sidebarWidth, sidebarMin, sidebarMax);
 
         ImVec2 contentSize = ImGui::GetContentRegionAvail();
+        PadSpot spotNow = PadSpot::Other;
+        int spotPageNow = -1;
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(listPad, listPad));
         ImGui::BeginChild(
@@ -1517,6 +1644,16 @@ namespace Overlay {
             const Controls::Summary& summary, Controls::PageIcon glyph, bool menu = false) {
             ImGui::PushID(index);
             if (Controls::PageButton(name, activeTab == index, icon, dotted, tile, summary, glyph, menu) && !pageDragging) activeTab = index;
+            if (ImGui::GetItemID() == GImGui->NavId) {
+                spotNow = PadSpot::Page;
+                spotPageNow = index;
+            }
+            if (padMoveTo == PadArea::List && activeTab == index) {
+                ImGui::SetKeyboardFocusHere(-1);
+                ImGui::SetNavCursorVisible(true);
+                padArea = PadArea::List;
+                padMoveTo = PadArea::None;
+            }
             ImGui::PopID();
         };
 
@@ -1540,7 +1677,8 @@ namespace Overlay {
         }
 
         // only the extensions scroll, the overlay's own pages stay put
-        ImGui::BeginChild("Extensions");
+        // its pages are in the same LB/RB order as the ones above
+        ImGui::BeginChild("Extensions", ImVec2(0, 0), ImGuiChildFlags_NavFlattened);
         listScrolls = ImGui::GetScrollMaxY() > 0;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) pageDragging = false;
         PageDrop drop;
@@ -1574,6 +1712,7 @@ namespace Overlay {
                 item.open = !item.open;
                 listChanged = true;
             }
+            if (ImGui::GetItemID() == GImGui->NavId) spotNow = item.open ? PadSpot::OpenFolder : PadSpot::ClosedFolder;
             ImGui::PopID();
             PageDragDrop({ top, -1 }, item.key.c_str(), drop);
             if (Controls::PageMenuAsked() && !pageDragging) {
@@ -1683,7 +1822,16 @@ namespace Overlay {
         ImGui::EndChild();
 
         ImGui::PopStyleVar();
+        // the open page is in a closed folder: the list's first page instead
+        if (padMoveTo == PadArea::List) {
+            ImGui::FocusWindow(ImGui::GetCurrentWindow());
+            tapKey(ImGuiKey_Tab);
+            padArea = PadArea::List;
+            padMoveTo = PadArea::None;
+        }
         ImGui::EndChild();
+        padSpot = spotNow;
+        padSpotPage = spotPageNow;
 
 
         ImGui::SameLine(0.0f, 0.0f);
@@ -1735,6 +1883,12 @@ namespace Overlay {
         if (!pageScrolls) ImGui::PopStyleColor();
         ImGui::PopStyleVar();
         pageScrolls = ImGui::GetScrollMaxY() > 0;
+        if (padMoveTo == PadArea::Page) {
+            ImGui::SetKeyboardFocusHere();
+            ImGui::SetNavCursorVisible(true);
+            padArea = PadArea::Page;
+            padMoveTo = PadArea::None;
+        }
 
         switch (activeTab) {
         case 0:
@@ -1923,6 +2077,8 @@ namespace Overlay {
 
             break;
         }
+        Controls::StepTab(0);
+        Controls::StepValue(0);
 
         ImGui::EndChild();
 
@@ -2016,6 +2172,44 @@ namespace Overlay {
         }
     }
 
+    // The game gets every controller press too, and in the open world every
+    // button does something there, so the controller only works with the map open.
+    // A question on screen takes the controller before the menu:
+    // the first press highlights its first button, LB/RB move, Menu presses.
+    static void padInAsk(const ControllerButtons::Event& event) {
+        using namespace ControllerButtons;
+        bool step = event.button == LB || event.button == RB;
+        if (!(Overlay::IO->ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard)) {
+            if (event.kind != Event::Press) return;
+            Overlay::IO->ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+            Asks::PadFocus();
+            return;
+        }
+        ImGuiContext& g = *GImGui;
+        if (step && !event.withMenu) {
+            if (g.ActiveId != 0) Controls::StepValue(event.button == LB ? -1 : 1);
+            else tapKey(ImGuiKey_Tab, event.button == LB);
+            return;
+        }
+        if (event.kind != Event::Press || event.withMenu) return;
+        bool textBox = (g.NavIdItemFlags & ImGuiItemFlags_Inputable) != 0;
+        if ((event.button == Menu || event.button == Up) && !textBox) tapKey(ImGuiKey_Space);
+    }
+
+    static void takeControllerPresses() {
+        using namespace ControllerButtons;
+        bool mapOpen = MapTracking::IsMapOpen();
+        for (const Event& event : Controller::Poll()) {
+            if (!mapOpen) continue;
+            if (event.kind == Event::Hold) {
+                SetMenuOpen(!menuOpen);
+                if (menuOpen) padMoveTo = PadArea::List;
+            }
+            else if (Asks::showing(mapOpen, menuOpen)) padInAsk(event);
+            else if (menuOpen) padInMenu(event);
+        }
+    }
+
     void MainLoop() {
         bool drewLastFrame = true;
         while (!glfwWindowShouldClose(Overlay::Window)) {
@@ -2023,6 +2217,7 @@ namespace Overlay {
             glfwPollEvents();
             takeTaskbarAsk();
             Keybindings::ProcessKeybindings();
+            takeControllerPresses();
             keepOnTop(false);
             // sends the tracker a new screenshot when it's ready for one
             MapTracking::Tick(glfwGetWin32Window(Overlay::Window));
@@ -2072,6 +2267,14 @@ namespace Overlay {
             ImGui_ImplGlfw_NewFrame();
             feedMousePosition();
             ImGui::NewFrame();
+            Controls::KeepTextBoxesShut();
+            // the mouse takes the menu and questions back from the controller,
+            // and a closed menu opens again for the mouse
+            const ImGuiIO& frameIo = ImGui::GetIO();
+            if (((Overlay::IO->ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) || padArea != PadArea::None)
+                && (frameIo.MouseDelta.x != 0 || frameIo.MouseDelta.y != 0 || ImGui::IsAnyMouseDown()))
+                leavePad();
+            if (!menuOpen) padArea = PadArea::None;
             // the picker first: extensions keep off this frame's box, and the
             // click-through goes by where it is now
             DrawFloorPicker(MapTracking::GetView());

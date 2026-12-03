@@ -245,6 +245,17 @@ namespace Controls {
     // the tab row id opens on the tab with this name the next time it's
     // drawn, if it has one
     void OpenTab(const char* id, const std::string& name);
+    // the next tab row drawn opens the tab step places on from its open one,
+    // 0 drops a step no row took
+    void StepTab(int step);
+    // the slider being changed moves step of its steps, 0 drops a step no
+    // slider took. heldMs: how long LB or RB has been held, a hold past a
+    // second speeds up until a whole slider passes in about two seconds
+    void StepValue(int step, double heldMs = 0);
+    // While the controller moves the highlight: a text box it lands on isn't
+    // opened for typing, as Tab opens one from a keyboard. Called right after
+    // NewFrame.
+    void KeepTextBoxesShut();
     // The same choice as a segmented button, for views inside a page (an
     // extension's ImGUI_Tabs), so they're told apart from the page's own tabs:
     // one framed row, the open piece filled (Material You: its tonal colour,
@@ -312,8 +323,14 @@ namespace Controls {
     // open, and a ⋯ like a page's. True when clicked. picked: the open page
     // is in it while it's closed.
     bool FolderButton(const char* label, bool open, const std::vector<PageMark>& inside, bool dotted = false, bool picked = false);
-    // the page or folder row drawn last had its ⋯ clicked, or was right-clicked
+    // the page or folder row drawn last had its ⋯ clicked, or ItemMenuAsked
     bool PageMenuAsked();
+    // Menu+Up on the controller, given between frames: in the next frame,
+    // ItemMenuAsked is true for the item holding the highlight
+    void AskItemMenu();
+    // the item drawn last was right-clicked, or holds the highlight as
+    // Menu+Up asked for its menu
+    bool ItemMenuAsked();
     float FolderButtonWidth(const char* label);
     // how far a folder's pages sit in from it
     float PageIndent();
