@@ -59,7 +59,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
-      <AdditionalDependencies>opengl32.lib;gdi32.lib;dwmapi.lib;d3d11.lib;dxgi.lib;dcomp.lib;windowsapp.lib;winhttp.lib;bcrypt.lib;crypt32.lib;advapi32.lib;psapi.lib;user32.lib;shell32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opengl32.lib;xinput.lib;gdi32.lib;dwmapi.lib;d3d11.lib;dxgi.lib;dcomp.lib;windowsapp.lib;winhttp.lib;bcrypt.lib;crypt32.lib;advapi32.lib;psapi.lib;user32.lib;shell32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PreBuildEvent>
       <Command>powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\tools\official_extensions.ps1" "$(MSBuildProjectDirectory)\extensions" "$(IntDir)official_extensions.inc"
@@ -203,6 +203,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClCompile Include="src\packets\traffic_keys.cpp" />
     <ClCompile Include="src\screen_pictures.cpp" />
     <ClCompile Include="src\screens.cpp" />
+    <ClCompile Include="src\controller.cpp" />
+    <ClCompile Include="src\controller_buttons.cpp" />
     <ClCompile Include="src\settings.cpp" />
     <ClCompile Include="src\stats.cpp" />
     <ClCompile Include="src\triggers.cpp" />
@@ -210,6 +212,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClCompile Include="src\web_images.cpp" />
     <ClCompile Include="tests\asks_tests.cpp" />
     <ClCompile Include="tests\accounts_tests.cpp" />
+    <ClCompile Include="tests\controller_tests.cpp" />
     <ClCompile Include="tests\controls_tests.cpp" />
     <ClCompile Include="tests\credentials_tests.cpp" />
     <ClCompile Include="tests\notices_tests.cpp" />
