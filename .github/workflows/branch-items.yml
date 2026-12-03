@@ -1,0 +1,214 @@
+# Builds the item files of a pull request's branch onto its own release,
+# items-<branch>, which builds of that branch download instead of map-index's
+# (src/item_files.cpp fromRelease). Only for branches of this repository, a
+# fork's pull request gets none and its builds use main's item files.
+#
+# Runs on every push to an open pull request, and after every map-index run for
+# the branch releases made from an older map-index pack. When that run
+# published a new pack, the branches that change the code and have no release
+# are built too. A release goes when its pull request closes, or when the
+# branch's item files would be the same as main's. Which branches and releases:
+# .github/scripts/branch_items.py.
+
+name: Branch items
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  workflow_run:
+    workflows: [Map index]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Only this branch (empty: every open pull request's)"
+        type: string
+        default: ""
+      allow_drop:
+        description: "Publish the item files even when a map lost many points, types or pairs (when the drop is meant)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  branches:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.pick.outputs.build }}
+      remove: ${{ steps.pick.outputs.remove }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Pick the branches
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+          BRANCH: ${{ inputs.branch }}
+          RUN_STARTED: ${{ github.event.workflow_run.run_started_at }}
+        run: python3 -I .github/scripts/branch_items.py pick
+
+  remove:
+    needs: branches
+    if: ${{ needs.branches.outputs.remove != '[]' && needs.branches.outputs.remove != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.branches.outputs.remove) }}
+    # stops a build of the same branch that's still going
+    concurrency:
+      group: branch-items-${{ matrix.tag }}
+      cancel-in-progress: true
+    steps:
+      - name: Remove the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          if gh release view "$TAG" -R "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release delete "$TAG" -R "${{ github.repository }}" --cleanup-tag -y
+          fi
+
+  build:
+    needs: branches
+    if: ${{ needs.branches.outputs.build != '[]' && needs.branches.outputs.build != '' }}
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.branches.outputs.build) }}
+    # a push replaces a build of the branch that's still going, the other runs wait for it
+    concurrency:
+      group: branch-items-${{ matrix.tag }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+
+      # what the item files are made with, the same files as the exe's cache key
+      - name: Compare the code with main's
+        id: code
+        shell: pwsh
+        run: |
+          git diff --quiet origin/main...HEAD -- src third_party genshin-overlay.vcxproj vcpkg.json
+          if ($LASTEXITCODE -eq 0) { "same=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          if ($LASTEXITCODE -ne 1) { exit $LASTEXITCODE }
+          "same=false" >> $env:GITHUB_OUTPUT
+
+      # the exe is kept per hash of the code, the same as map-index.yml
+      - name: Restore the overlay
+        id: exe
+        if: steps.code.outputs.same == 'false'
+        uses: actions/cache/restore@v4
+        with:
+          path: build/Release/PocketEsoptron.exe
+          key: overlay-exe-${{ hashFiles('src/**', 'third_party/**', 'genshin-overlay.vcxproj', 'vcpkg.json') }}
+
+      - uses: ./.github/actions/vcpkg
+        if: steps.code.outputs.same == 'false' && steps.exe.outputs.cache-hit != 'true'
+
+      - uses: microsoft/setup-msbuild@v2
+        if: steps.code.outputs.same == 'false' && steps.exe.outputs.cache-hit != 'true'
+
+      - name: Build
+        id: build
+        if: steps.code.outputs.same == 'false' && steps.exe.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          msbuild genshin-overlay.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+
+      - name: Save the overlay
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: build/Release/PocketEsoptron.exe
+          key: overlay-exe-${{ hashFiles('src/**', 'third_party/**', 'genshin-overlay.vcxproj', 'vcpkg.json') }}
+
+      # checked against map-index's, exit code 3 when they come out the same
+      - name: Make the item files
+        id: items
+        if: steps.code.outputs.same == 'false'
+        shell: pwsh
+        run: |
+          $arguments = @("--make-items", "item_files")
+          if ("${{ inputs.allow_drop }}" -eq "true") { $arguments += "--allow-drop" }
+          $run = Start-Process build\Release\PocketEsoptron.exe -ArgumentList $arguments -NoNewWindow -Wait -PassThru
+          if ($run.ExitCode -eq 3) { "same=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          if ($run.ExitCode -ne 0) { exit $run.ExitCode }
+          "same=false" >> $env:GITHUB_OUTPUT
+
+      # the pull request may have closed while this ran
+      - name: Check the pull request is open
+        id: open
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          $count = gh pr list --head $env:BRANCH --state open --json isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | length'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "open=$([int]$count -gt 0)".ToLower() >> $env:GITHUB_OUTPUT
+
+      - name: Remove the release, main's item files do for the branch
+        if: steps.code.outputs.same == 'true' || steps.items.outputs.same == 'true' || steps.open.outputs.open == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          gh release view $env:TAG 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 0 }
+          gh release delete $env:TAG --cleanup-tag -y
+
+      - name: Upload
+        if: steps.items.outputs.same == 'false' && steps.open.outputs.open == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          # the branch's previous pack and patches stay next to the new ones
+          $keep = @(Get-Content item_files\out\keep.txt)
+          gh release view $env:TAG 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release download $env:TAG -p items.json -O previous.json --clobber
+            if ($LASTEXITCODE -eq 0) {
+              $previous = Get-Content previous.json -Raw | ConvertFrom-Json
+              $keep += $previous.file
+              $keep += @($previous.patches | ForEach-Object { $_.file })
+            }
+          }
+          else {
+            gh release create $env:TAG --prerelease --latest=false --title "Items of $env:BRANCH" --notes "The map items of the branch $env:BRANCH, downloaded by builds of that branch. Not an app release."
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          # the pack and the patch first, then the file that points to them
+          gh release upload $env:TAG (Get-ChildItem item_files\out\items*.gz).FullName --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $env:TAG item_files\out\items.json --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # deletes the branch's packs and patches that aren't in keep
+          $names = gh release view $env:TAG --json assets --jq '.assets[].name'
+          foreach ($name in $names) {
+            if ($name -match '^items-[0-9a-f]{12}(-[0-9a-f]{12})?\.(pack|patch)\.gz$' -and $keep -notcontains $name) {
+              gh release delete-asset $env:TAG $name -y
+            }
+          }
