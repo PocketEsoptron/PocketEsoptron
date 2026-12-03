@@ -16,7 +16,7 @@
 #include <vector>
 
 namespace UpdateCheck {
-    static const std::string RELEASES = "https://api.github.com/repos/PocketEsoptron/PocketEsoptron/releases?per_page=30";
+    static const std::string RELEASES = "https://api.github.com/repos/PocketEsoptron/PocketEsoptron/releases?per_page=100";
     static const wchar_t* EXE = L"PocketEsoptron.exe";
 
     static std::thread worker;
