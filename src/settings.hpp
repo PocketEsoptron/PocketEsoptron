@@ -53,6 +53,9 @@ namespace Settings {
     // system tray; false: the X quits. keepInTrayAsked: the player has answered
     extern bool keepInTray;
     extern bool keepInTrayAsked;
+    // the player has opened the menu with the controller, so the map's hints
+    // stop showing how
+    extern bool padMenuOpened;
     // the page the menu shows after a start: an extension's page key, empty for Home
     extern std::string startPage;
     // what a start with Windows shows: menu, taskbar (the button only) or tray

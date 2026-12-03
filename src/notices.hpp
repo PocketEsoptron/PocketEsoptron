@@ -40,6 +40,8 @@ namespace Notices {
         std::vector<IconAction> icons;
         // the kind's icon in front of the text
         bool kindIcon = true;
+        // shows over the game like an error while the menu is closed
+        bool overGame = false;
     };
 
     inline constexpr double FadeAfter = 8.0;
@@ -57,19 +59,22 @@ namespace Notices {
         const std::string& actionLabel = "", std::function<void()> action = {});
     void Close(int id);
     void SetIcons(int id, std::vector<Notice::IconAction> icons, bool kindIcon = true);
+    // the notice also shows over the game for a moment while the menu is
+    // closed, as errors do
+    void ShowOverGame(int id);
     // New text for a notice still showing, which starts its fade again.
     // False when it's closed, faded or gone.
     bool Update(int id, const std::string& text, double now);
     // the owner's notices, newest first
     std::vector<const Notice*> Of(const std::string& owner);
-    // an error still shows over the game, so the overlay draws
+    // an error or a ShowOverGame notice still shows over the game, so the overlay draws
     bool OverGameShowing(double now);
 
     // Each frame with the menu open: the notices fading, in a corner of the
     // menu's box. Gives how many it drew.
     int DrawInMenu(double now, ImVec2 menuPos, ImVec2 menuSize);
-    // Each frame with the menu closed: the errors of the last seconds. Gives
-    // how many it drew.
+    // Each frame with the menu closed: the errors and ShowOverGame notices of
+    // the last seconds. Gives how many it drew.
     int DrawOverGame(double now);
     // The owner's notices on its page, newest first.
     void DrawList(const std::string& owner);

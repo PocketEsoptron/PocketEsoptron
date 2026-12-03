@@ -2294,6 +2294,10 @@ namespace Overlay {
             if (event.kind == Event::Hold) {
                 SetMenuOpen(!menuOpen);
                 if (menuOpen) padMoveTo = PadArea::List;
+                if (menuOpen && !Settings::padMenuOpened) {
+                    Settings::padMenuOpened = true;
+                    Settings::Save();
+                }
             }
             else if (Asks::showing(mapOpen, menuOpen)) padInAsk(event);
             else if (menuOpen) padInMenu(event);
@@ -2342,14 +2346,39 @@ namespace Overlay {
     struct PadPrompt {
         std::vector<PadGlyphs::Key> keys;
         std::string word;
+        // View + Menu held: drawn with a + between and a ring round each
+        // filling up as they're held
+        bool hold = false;
     };
 
+    // how wide a prompt's keys are, h tall
+    static float promptKeysWidth(const PadPrompt& prompt, float h) {
+        return prompt.hold ? PadGlyphs::Combo(nullptr, prompt.keys, 0, 0, h) : PadGlyphs::Width(prompt.keys, h);
+    }
+
+    static void drawPromptKeys(ImDrawList* list, const PadPrompt& prompt, float x, float y, float h) {
+        if (!prompt.hold) {
+            PadGlyphs::Draw(list, prompt.keys, x, y, h);
+            return;
+        }
+        float width = PadGlyphs::Combo(list, prompt.keys, x, y, h);
+        float share = (float)Controller::HoldShare();
+        if (share <= 0) return;
+        // clockwise from the top, as far as the hold has come
+        ImU32 accent = Controls::Color(Controls::GetTheme().accent);
+        float thick = h * 0.14f, radius = h / 2 + thick;
+        float from = -IM_PI / 2, to = from + share * IM_PI * 2;
+        for (float left : { x, x + width - h }) {
+            list->PathArcTo(ImVec2(left + h / 2, y + h / 2), radius, from, to);
+            list->PathStroke(accent, 0, thick);
+        }
+    }
     static void drawPadPrompts(ImDrawList* list, const std::vector<PadPrompt>& prompts, ImVec2 middle, float radius) {
         if (prompts.empty()) return;
         float font = ImGui::GetFontSize(), h = font * 1.05f, pad = font * 0.45f, rowGap = font * 0.35f;
         float keysWidth = 0, wordsWidth = 0;
         for (const PadPrompt& prompt : prompts) {
-            keysWidth = std::max(keysWidth, PadGlyphs::Width(prompt.keys, h));
+            keysWidth = std::max(keysWidth, promptKeysWidth(prompt, h));
             wordsWidth = std::max(wordsWidth, ImGui::CalcTextSize(prompt.word.c_str()).x);
         }
         float width = pad + keysWidth + font * 0.4f + wordsWidth + pad;
@@ -2365,7 +2394,7 @@ namespace Overlay {
         list->AddRectFilled(ImVec2(x, y), ImVec2(x + width, y + height), IM_COL32(20, 20, 20, 210), font * 0.6f);
         y += pad;
         for (const PadPrompt& prompt : prompts) {
-            PadGlyphs::Draw(list, prompt.keys, x + pad + keysWidth - PadGlyphs::Width(prompt.keys, h), y, h);
+            drawPromptKeys(list, prompt, x + pad + keysWidth - promptKeysWidth(prompt, h), y, h);
             float textHeight = ImGui::GetTextLineHeight();
             list->AddText(ImVec2(x + pad + keysWidth + font * 0.4f, y + (h - textHeight) / 2), IM_COL32(236, 236, 236, 255), prompt.word.c_str());
             y += h + rowGap;
@@ -2374,10 +2403,18 @@ namespace Overlay {
 
     // the controller's hints on the map: the ring round the thing the pointer
     // is on, with what Menu, D-pad Up and LB/RB do beside it; none while a
-    // button covers it, as a picture shown over the map
+    // button covers it, as a picture shown over the map. Until the player has
+    // opened the menu with the controller, how to is among them, and said
+    // once a run in a notice.
     static void drawPointerHints() {
         MapPointer::Pointer& pointer = MapPointer::Get();
         if (!pointer.on()) return;
+        static bool told = false;
+        if (!told && !Settings::padMenuOpened) {
+            told = true;
+            int id = Notices::Add("", "", Notices::Kind::Tip, "Hold View + Menu to open the menu", glfwGetTime());
+            if (id) Notices::ShowOverGame(id);
+        }
         // what a button already shows isn't said again beside the ring
         auto shownOnButton = [&](MapPointer::Combo pad) {
             for (const MapPointer::PadBox& box : pointer.pads())
@@ -2401,6 +2438,7 @@ namespace Overlay {
         }
         bool stepsShown = shownOnButton(MapPointer::Combo::LB) || shownOnButton(MapPointer::Combo::RB);
         if (pointer.things() > (picked ? 1u : 0u) && !stepsShown) prompts.push_back({ { Key::LB, Key::RB }, "Next" });
+        if (!Settings::padMenuOpened || Controller::HoldShare() > 0) prompts.push_back({ { Key::View, Key::Menu }, "Open menu", true });
         drawPadPrompts(list, prompts, middle, radius);
     }
 

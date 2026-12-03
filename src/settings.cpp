@@ -31,6 +31,7 @@ namespace Settings {
     bool checkUpdates = true;
     bool keepInTray = true;
     bool keepInTrayAsked = false;
+    bool padMenuOpened = false;
     std::string startPage;
     std::string startIn = "menu";
 
@@ -122,6 +123,7 @@ namespace Settings {
         checkUpdates = settings.value("checkUpdates", true);
         keepInTray = settings.value("keepInTray", true);
         keepInTrayAsked = settings.value("keepInTrayAsked", false);
+        padMenuOpened = settings.value("padMenuOpened", false);
         startPage = settings.value("startPage", std::string());
         startIn = settings.value("startIn", std::string("menu"));
     }
@@ -151,6 +153,7 @@ namespace Settings {
         settings["checkUpdates"] = checkUpdates;
         settings["keepInTray"] = keepInTray;
         settings["keepInTrayAsked"] = keepInTrayAsked;
+        settings["padMenuOpened"] = padMenuOpened;
         settings["startPage"] = startPage;
         settings["startIn"] = startIn;
         write(settings);

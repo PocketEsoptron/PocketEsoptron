@@ -95,6 +95,12 @@ namespace Notices {
         }
     }
 
+    void ShowOverGame(int id) {
+        for (Notice& notice : notices) {
+            if (notice.id == id) notice.overGame = true;
+        }
+    }
+
     std::vector<const Notice*> Of(const std::string& owner) {
         std::vector<const Notice*> found;
         for (auto it = notices.rbegin(); it != notices.rend(); ++it) {
@@ -104,7 +110,7 @@ namespace Notices {
     }
 
     static bool overGame(const Notice& notice, double now) {
-        return notice.kind == Kind::Error && !notice.closed && notice.shownAt < 0 && now - notice.addedAt < OverGameFor;
+        return (notice.kind == Kind::Error || notice.overGame) && !notice.closed && notice.shownAt < 0 && now - notice.addedAt < OverGameFor;
     }
 
     bool OverGameShowing(double now) {
@@ -277,17 +283,17 @@ namespace Notices {
     }
 
     int DrawOverGame(double now) {
-        std::vector<Notice*> errors;
+        std::vector<Notice*> shown;
         for (Notice& notice : notices) {
-            if (overGame(notice, now)) errors.push_back(&notice);
+            if (overGame(notice, now)) shown.push_back(&notice);
         }
-        if (errors.empty()) return 0;
+        if (shown.empty()) return 0;
         ImGuiIO& io = ImGui::GetIO();
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, Controls::GetTheme().badge * 2), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.8f);
         ImGui::Begin("##noticesOverGame", nullptr, boxFlags | ImGuiWindowFlags_NoInputs);
         ImGui::PushFont(nullptr, ImGui::GetCurrentContext()->FontSizeBase * 0.9f);
-        for (Notice* notice : errors) {
+        for (Notice* notice : shown) {
             float left = (float)(OverGameFor - (now - notice->addedAt));
             ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::clamp(left, 0.0f, 1.0f));
             ImGui::PushID(notice->id);
@@ -306,7 +312,7 @@ namespace Notices {
         }
         ImGui::PopFont();
         ImGui::End();
-        return (int)errors.size();
+        return (int)shown.size();
     }
 
     void DrawList(const std::string& owner) {
