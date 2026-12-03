@@ -314,3 +314,79 @@ TEST_CASE("a saved menu key that can't be used is Alt+` again") {
     CHECK(KeyChoices::menuKeyName() == "Ctrl+Shift+O");
     CHECK(KeyChoices::resetMenuKey().done());
 }
+
+namespace {
+    nlohmann::json pads(const std::string& folder) {
+        if (!fs::exists(Settings::file)) return nullptr;
+        nlohmann::json all = nlohmann::json::parse(Files::readText(Settings::file));
+        return all["extensionGrants"][folder]["pads"];
+    }
+
+    // withKey, counting its key's runs in presses
+    Extensions::Extension* counting(const std::string& folder) {
+        Extensions::Extension* ext = TestExtension::load(folder, "function Init() end");
+        if (!ext) return nullptr;
+        Extensions::allow(*ext, Permission::Keybinds);
+        if (!TestExtension::run(ext, "presses = 0 id = RegisterKeybind(Keys.M, function() presses = presses + 1 end, KeybindModifiers.Alt)")) return nullptr;
+        return ext;
+    }
+}
+
+TEST_CASE("a controller combo the player gives a key runs it, is saved and comes back at the next start") {
+    Fresh fresh;
+    Extensions::Extension* ext = counting("pads_pick");
+    REQUIRE(ext != nullptr);
+    CHECK(only(ext).pad.empty());
+    CHECK_FALSE(KeyChoices::runPad("View+LB"));
+
+    // only the three View combos
+    CHECK_FALSE(KeyChoices::pickPad(*ext, id(ext), "Menu+LB"));
+    CHECK(KeyChoices::pickPad(*ext, id(ext), "View+LB"));
+    CHECK(only(ext).pad == "View+LB");
+    CHECK(pads("pads_pick") == nlohmann::json{ { "Alt+M", "View+LB" } });
+    CHECK(KeyChoices::runPad("View+LB"));
+    CHECK((*ext->luaState)["presses"].get<int>() == 1);
+    CHECK_FALSE(KeyChoices::runPad("View+RB"));
+
+    TestExtension::unloadAll();
+    CHECK_FALSE(KeyChoices::padHolderOf("View+LB"));
+    ext = counting("pads_pick");
+    REQUIRE(ext != nullptr);
+    CHECK(only(ext).pad == "View+LB");
+
+    CHECK(KeyChoices::pickPad(*ext, id(ext), ""));
+    CHECK(only(ext).pad.empty());
+    CHECK(pads("pads_pick").is_null());
+}
+
+TEST_CASE("a combo another key has is taken from it, and it stays taken at the next start") {
+    Fresh fresh;
+    Extensions::Extension* first = withKey("pads_first", "RegisterKeybind(Keys.M, function() end, KeybindModifiers.Alt)");
+    Extensions::Extension* second = withKey("pads_second", "RegisterKeybind(Keys.N, function() end, KeybindModifiers.Alt)");
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    REQUIRE(KeyChoices::pickPad(*first, id(first), "View+Up"));
+    CHECK(KeyChoices::padHolderOf("View+Up")->ext == first);
+
+    REQUIRE(KeyChoices::pickPad(*second, id(second), "View+Up"));
+    CHECK(only(first).pad.empty());
+    CHECK(only(second).pad == "View+Up");
+    CHECK(pads("pads_first").is_null());
+    CHECK(pads("pads_second") == nlohmann::json{ { "Alt+N", "View+Up" } });
+}
+
+TEST_CASE("a combo given to a key turns Keybinds on, and does nothing while Keybinds is off") {
+    Fresh fresh;
+    Extensions::Extension* ext = TestExtension::load("pads_off", "function Init() end");
+    REQUIRE(ext != nullptr);
+    REQUIRE(TestExtension::run(ext, "presses = 0 id = RegisterKeybind(Keys.M, function() presses = presses + 1 end, KeybindModifiers.Alt)"));
+    REQUIRE_FALSE(ext->extensionPermissions.count(Permission::Keybinds));
+
+    REQUIRE(KeyChoices::pickPad(*ext, id(ext), "View+RB"));
+    CHECK(ext->extensionPermissions.count(Permission::Keybinds));
+    CHECK(KeyChoices::runPad("View+RB"));
+
+    Extensions::switchPermission(*ext, Permission::Keybinds, false);
+    CHECK_FALSE(KeyChoices::runPad("View+RB"));
+    CHECK((*ext->luaState)["presses"].get<int>() == 1);
+}

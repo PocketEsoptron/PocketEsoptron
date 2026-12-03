@@ -59,5 +59,21 @@ namespace KeyChoices {
 
     // RegisterKeybind's: the key a new one starts with, the player's saved one
     // or the author's. None when that's someone else's, the one who has it keeps it.
+    // The same for the controller combo the player gave it.
     extern void start(Extensions::Extension& ext, Extensions::Extension::HeldKey& key);
+
+    // The controller combos a key can have besides its keyboard key: View held,
+    // then LB, RB or D-pad Up. Menu's combos and View alone are the map's
+    // buttons. Only the player gives them, on the Keys tab, and they work only
+    // while the game's map is open.
+    extern const std::vector<std::string>& padCombos();
+    // who has the combo, none when it's free
+    extern std::optional<Holder> padHolderOf(const std::string& combo);
+    // The player gives one of ext's keys a combo, "" for none. It's taken from
+    // whoever had it, and turns Keybinds on like a picked key. False for a
+    // name padCombos doesn't have or a key that's gone.
+    extern bool pickPad(Extensions::Extension& ext, const std::string& id, const std::string& combo);
+    // Runs the key holding the combo, while its extension has Keybinds on.
+    // False when none does.
+    extern bool runPad(const std::string& combo);
 }

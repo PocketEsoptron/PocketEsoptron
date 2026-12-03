@@ -1556,6 +1556,7 @@ namespace Extensions {
 		ext->refused.clear();
 		ext->allowedKeys = grants.keys;
 		ext->pickedKeys = grants.picked;
+		ext->pickedPads = grants.pads;
 		ext->refusedKeys.clear();
 		ext->refusedSettings.clear();
 		ext->openHeaders = Settings::LoadHeaders(ext->folderKey);
@@ -1617,6 +1618,7 @@ namespace Extensions {
 		grants.off = sorted(ext.switchedOff);
 		grants.keys = ext.allowedKeys;
 		grants.picked = ext.pickedKeys;
+		grants.pads = ext.pickedPads;
 		grants.enabled = ext.enabled;
 		Settings::SaveGrants(ext.folderKey, grants);
 	}

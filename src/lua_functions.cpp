@@ -1020,6 +1020,8 @@ namespace LuaFunctions {
 	// bound, the log says why. The keybind belongs to the extension and goes
 	// with it (Extensions::unload). The key is the default, the player can
 	// pick another one. A key another extension already has starts unset here.
+	// The player can also give it a controller combo on the Keys tab (View+LB,
+	// View+RB or View+Up), which runs it while the game's map is open.
 	std::string RegisterKeybind(int glfwKey, sol::protected_function callbackFunction, sol::optional<int> modifiers,
 		sol::optional<std::string> label) {
 		// remember which extension made it, so GetSetting works inside the callback

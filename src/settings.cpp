@@ -321,18 +321,29 @@ namespace Settings {
                 if (name.is_string()) grants.picked[author] = name.get<std::string>();
             }
         }
+        auto pads = saved.find("pads");
+        if (pads != saved.end() && pads->is_object()) {
+            for (const auto& [author, combo] : pads->items()) {
+                if (combo.is_string()) grants.pads[author] = combo.get<std::string>();
+            }
+        }
         auto enabled = saved.find("enabled");
         if (enabled != saved.end() && enabled->is_boolean()) grants.enabled = enabled->get<bool>();
         return grants;
     }
 
     static nlohmann::json toJson(const Grants& grants) {
-        if (!grants.saved) return { { "picked", grants.picked } };
+        if (!grants.saved) {
+            nlohmann::json saved = { { "picked", grants.picked } };
+            if (!grants.pads.empty()) saved["pads"] = grants.pads;
+            return saved;
+        }
         nlohmann::json saved = { { "hash", grants.hash }, { "granted", grants.names } };
         if (!grants.never.empty()) saved["never"] = grants.never;
         if (!grants.off.empty()) saved["off"] = grants.off;
         if (!grants.keys.empty()) saved["keys"] = grants.keys;
         if (!grants.picked.empty()) saved["picked"] = grants.picked;
+        if (!grants.pads.empty()) saved["pads"] = grants.pads;
         if (!grants.enabled) saved["enabled"] = false;
         return saved;
     }

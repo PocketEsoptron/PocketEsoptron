@@ -308,6 +308,8 @@ namespace Extensions {
 		std::unordered_set<std::string> refusedKeys;
 		// the player's own keys by the author's key name, "" for none, saved
 		std::map<std::string, std::string> pickedKeys;
+		// the controller combos the player gave its keys, by the author's key name, saved
+		std::map<std::string, std::string> pickedPads;
 		// overlay settings it asked for and was refused this start
 		std::unordered_set<std::string> refusedSettings;
 		// Not now to picking the game server, asked again at the next start
@@ -351,6 +353,8 @@ namespace Extensions {
 			std::function<void()> callback;
 			// the keybind's id while it's bound
 			std::string bound;
+			// the controller combo the player gave it, like "View+LB", "" for none
+			std::string pad;
 		};
 		std::vector<HeldKey> keys;
 		// An item AddMenuItem put under the line in its ⋯ menu in the page list

@@ -2291,6 +2291,12 @@ namespace Overlay {
         bool mapOpen = MapTracking::IsMapOpen();
         for (const Event& event : Controller::Poll()) {
             if (!mapOpen) continue;
+            // View+LB, View+RB, View+Up: the key the player gave the combo
+            if (event.withView) {
+                if (event.kind == Event::Press && !Asks::showing(mapOpen, menuOpen))
+                    KeyChoices::runPad(event.button == LB ? "View+LB" : event.button == RB ? "View+RB" : "View+Up");
+                continue;
+            }
             if (event.kind == Event::Hold) {
                 SetMenuOpen(!menuOpen);
                 if (menuOpen) padMoveTo = PadArea::List;

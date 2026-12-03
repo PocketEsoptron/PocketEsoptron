@@ -2,6 +2,7 @@
 #include "key_choices.hpp"
 #include "asks.hpp"
 #include "keybindings.hpp"
+#include "pad_glyphs.hpp"
 #include "settings.hpp"
 #include "typing.hpp"
 #include <imgui.h>
@@ -214,12 +215,68 @@ namespace KeyChoices {
 					// only the keys, it still counts as never answered
 					Settings::Grants grants;
 					grants.picked = ext.pickedKeys;
+					grants.pads = ext.pickedPads;
 					Settings::SaveGrants(ext.folderKey, grants);
 				}
 				else Extensions::saveExtensionPermissions(ext);
 			}
 		}
 		key.name = key.key ? Keybindings::KeyName(key.key, key.modifiers) : "";
+
+		auto pad = ext.pickedPads.find(key.authorName);
+		if (pad == ext.pickedPads.end()) return;
+		const auto& combos = padCombos();
+		bool known = std::find(combos.begin(), combos.end(), pad->second) != combos.end();
+		// one given to another key since stays with that one
+		key.pad = known && !padHolderOf(pad->second) ? pad->second : "";
+	}
+
+	const std::vector<std::string>& padCombos() {
+		static const std::vector<std::string> combos = { "View+LB", "View+RB", "View+Up" };
+		return combos;
+	}
+
+	std::optional<Holder> padHolderOf(const std::string& combo) {
+		if (combo.empty()) return std::nullopt;
+		for (auto& ext : Extensions::registeredExtensions) {
+			for (const HeldKey& key : ext->keys) {
+				if (key.pad == combo) return Holder{ ext.get(), key.id };
+			}
+		}
+		return std::nullopt;
+	}
+
+	static void rememberPad(Extension& ext, const HeldKey& key) {
+		if (key.pad.empty()) ext.pickedPads.erase(key.authorName);
+		else ext.pickedPads[key.authorName] = key.pad;
+		Extensions::saveExtensionPermissions(ext);
+	}
+
+	bool pickPad(Extension& ext, const std::string& id, const std::string& combo) {
+		HeldKey* key = findIn(ext, id);
+		const auto& combos = padCombos();
+		if (!key || (!combo.empty() && std::find(combos.begin(), combos.end(), combo) == combos.end())) return false;
+		std::optional<Holder> holder = padHolderOf(combo);
+		if (holder && !(holder->ext == &ext && holder->id == id)) {
+			HeldKey* other = find(*holder);
+			other->pad.clear();
+			rememberPad(*holder->ext, *other);
+		}
+		key->pad = combo;
+		if (!combo.empty() && !ext.extensionPermissions.count(Extensions::ExtensionPermissionTypes::Keybinds))
+			Extensions::switchPermission(ext, Extensions::ExtensionPermissionTypes::Keybinds, true);
+		rememberPad(ext, *key);
+		return true;
+	}
+
+	bool runPad(const std::string& combo) {
+		std::optional<Holder> holder = padHolderOf(combo);
+		if (!holder) return false;
+		Extension& ext = *holder->ext;
+		HeldKey* key = find(*holder);
+		if (!key || ext.stopped || !ext.extensionPermissions.count(Extensions::ExtensionPermissionTypes::Keybinds) || !key->callback) return false;
+		key->callback();
+		return true;
 	}
 
 	// a row on the Keys tab or the menu's
@@ -393,6 +450,57 @@ namespace KeyChoices {
 		}
 	}
 
+	// two controller keys with a + between, as the game draws them, on the
+	// line of the field before
+	static void drawCombo(PadGlyphs::Key first, PadGlyphs::Key second) {
+		const Controls::Theme& theme = Controls::GetTheme();
+		PadGlyphs::Colors colors{ theme.text, theme.panel };
+		float h = ImGui::GetTextLineHeight(), frame = ImGui::GetFrameHeight();
+		ImVec2 at = ImGui::GetCursorScreenPos();
+		float width = PadGlyphs::Combo(ImGui::GetWindowDrawList(), { first, second }, at.x, at.y + (frame - h) / 2, h, 1, colors);
+		ImGui::Dummy(ImVec2(width, frame));
+	}
+
+	static PadGlyphs::Key secondKey(const std::string& combo) {
+		if (combo == "View+LB") return PadGlyphs::Key::LB;
+		if (combo == "View+RB") return PadGlyphs::Key::RB;
+		return PadGlyphs::Key::Up;
+	}
+
+	// "View + LB" for "View+LB"
+	static std::string comboName(const std::string& combo) {
+		if (combo.empty()) return "None";
+		size_t plus = combo.find('+');
+		return combo.substr(0, plus) + " + " + combo.substr(plus + 1);
+	}
+
+	// the key's controller combo, under its keyboard key
+	static void drawPadRow(const Row& row, float controlsAt) {
+		HeldKey* key = find(row);
+		if (!key) return;
+		ImGui::SetCursorPosX(controlsAt);
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextDisabled("Controller");
+		ImGui::SameLine();
+		float width = ImGui::GetFontSize() * 6.0f;
+		if (Controls::BeginDropDown("##pad", comboName(key->pad).c_str(), width, (int)padCombos().size() + 1)) {
+			if (ImGui::Selectable("None", key->pad.empty())) pickPad(*row.ext, row.id, "");
+			for (const std::string& combo : padCombos()) {
+				std::string label = comboName(combo);
+				std::optional<Holder> holder = padHolderOf(combo);
+				if (holder && !(*holder == row)) label += " (" + describe(*holder) + ")";
+				if (ImGui::Selectable(label.c_str(), key->pad == combo)) pickPad(*row.ext, row.id, combo);
+				if (key->pad == combo) ImGui::SetItemDefaultFocus();
+			}
+			Controls::EndDropDown();
+		}
+		if (key->pad.empty()) return;
+		ImGui::SameLine();
+		drawCombo(PadGlyphs::Key::View, secondKey(key->pad));
+		ImGui::SameLine();
+		ImGui::TextDisabled("on the game's map");
+	}
+
 	static void drawRow(const Row& row, float controlsAt, bool inQuestion) {
 		Shown now;
 		if (!shown(row, now)) return;
@@ -468,6 +576,17 @@ namespace KeyChoices {
 		}
 		auto refused = refusals.find(name);
 		if (refused != refusals.end()) ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f), "%s", refused->second.c_str());
+		if (!row.menu() && !inQuestion) drawPadRow(row, controlsAt);
+		if (row.menu()) {
+			// the controller's way, which can't be changed
+			ImGui::SetCursorPosX(controlsAt);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("Controller");
+			ImGui::SameLine();
+			drawCombo(PadGlyphs::Key::View, PadGlyphs::Key::Menu);
+			ImGui::SameLine();
+			ImGui::TextDisabled("held, on the game's map");
+		}
 		ImGui::PopID();
 	}
 

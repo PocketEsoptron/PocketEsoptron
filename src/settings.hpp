@@ -118,6 +118,8 @@ namespace Settings {
         std::vector<std::string> off;
         std::vector<std::string> keys;
         std::map<std::string, std::string> picked;
+        // the controller combos the player gave its keys, by the author's key name
+        std::map<std::string, std::string> pads;
         bool enabled = true;
     };
     // Lists saved the old way (permission numbers under the files' hash) are
