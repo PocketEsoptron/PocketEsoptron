@@ -1935,8 +1935,16 @@ namespace Controls {
         ImGui::SetNavCursorVisible(true);
     }
 
+    // the last frame a tab row was drawn
+    static int tabsFrame = -1;
+
+    bool TabsShown() {
+        return tabsFrame >= ImGui::GetFrameCount() - 1;
+    }
+
     int Tabs(const char* id, const std::vector<std::string>& names, const std::vector<bool>& dotted) {
         if (names.empty()) return 0;
+        tabsFrame = ImGui::GetFrameCount();
         ImGui::PushID(id);
         int open = openTab(names);
         auto asked = tabsToOpen.find(id);
@@ -2564,10 +2572,18 @@ namespace Controls {
         itemMenuFrame = ImGui::GetFrameCount() + 1;
     }
 
+    // the last frame an item with a menu held the highlight
+    static int menuOnHighlightFrame = -1;
+
     bool ItemMenuAsked() {
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) return true;
         ImGuiID id = ImGui::GetItemID();
+        if (id != 0 && id == GImGui->NavId) menuOnHighlightFrame = ImGui::GetFrameCount();
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) return true;
         return itemMenuFrame == ImGui::GetFrameCount() && id != 0 && id == GImGui->NavId;
+    }
+
+    bool HighlightHasMenu() {
+        return menuOnHighlightFrame >= ImGui::GetFrameCount() - 1;
     }
 
     bool PageMenuAsked() {

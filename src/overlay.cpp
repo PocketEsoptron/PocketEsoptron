@@ -1500,6 +1500,78 @@ namespace Overlay {
         }
     }
 
+    // a key and what it does, in the row at the bottom of the menu
+    struct MenuPrompt {
+        std::vector<PadGlyphs::Key> keys;
+        std::string word;
+        // Menu held, then the other keys
+        bool withMenu = false;
+    };
+
+    // what the controller's keys do now in the menu, none while the mouse is used
+    static std::vector<MenuPrompt> menuPrompts() {
+        using PadGlyphs::Key;
+        if (padArea == PadArea::None) return {};
+        ImGuiContext& g = *GImGui;
+        bool changing = g.ActiveId != 0;
+        if (changing && g.InputTextState.ID == g.ActiveId) return { { { Key::View }, "Done" } };
+        if (changing) return { { { Key::LB, Key::RB }, "Change" }, { { Key::View }, "Done" } };
+        if (g.OpenPopupStack.Size > 0) return { { { Key::LB, Key::RB }, "Move" }, { { Key::Menu }, "Pick" }, { { Key::View }, "Close" } };
+        std::vector<MenuPrompt> prompts = { { { Key::LB, Key::RB }, "Move" } };
+        if (padArea == PadArea::List) {
+            switch (padSpot) {
+            case PadSpot::Page: prompts.push_back({ { Key::Menu }, "Open" }); break;
+            case PadSpot::OpenFolder: prompts.push_back({ { Key::Up }, "Close folder" }); break;
+            case PadSpot::ClosedFolder: prompts.push_back({ { Key::Up }, "Open folder" }); break;
+            case PadSpot::Other: prompts.push_back({ { Key::Up }, "Select" }); break;
+            }
+            prompts.push_back({ { Key::Menu, Key::LB, Key::RB }, "Change page", true });
+        } else {
+            // the controller can't type
+            if (!(g.NavIdItemFlags & ImGuiItemFlags_Inputable)) prompts.push_back({ { Key::Up }, "Select" });
+            if (Controls::TabsShown()) prompts.push_back({ { Key::Menu, Key::LB, Key::RB }, "Change tab", true });
+        }
+        if (Controls::HighlightHasMenu()) prompts.push_back({ { Key::Menu, Key::Up }, "Options", true });
+        prompts.push_back({ { Key::View }, padArea == PadArea::List ? "Close menu" : "Back" });
+        return prompts;
+    }
+
+    // The prompts in lines across width from at, wrapping before one that
+    // doesn't fit; gives the row's height. Drawn when list is given. A Menu
+    // combo shows Menu, a +, then the rest; with Menu held only the rest, and
+    // the prompts without Menu fade.
+    static float menuPromptRow(const std::vector<MenuPrompt>& prompts, float width, ImDrawList* list = nullptr, ImVec2 at = {}) {
+        if (prompts.empty()) return 0;
+        float font = ImGui::GetFontSize(), h = font * 1.05f;
+        float sidePad = font * 0.8f, topPad = font * 0.45f, keyGap = font * 0.4f, itemGap = font * 1.2f, lineGap = font * 0.35f;
+        bool menuHeld = (Controller::Down() & ControllerButtons::Menu) != 0;
+        const Controls::Theme& theme = Controls::GetTheme();
+        PadGlyphs::Colors colors{ theme.text, theme.panel };
+        float x = sidePad, y = topPad;
+        for (const MenuPrompt& prompt : prompts) {
+            std::vector<PadGlyphs::Key> keys = prompt.keys;
+            bool plus = prompt.withMenu && !menuHeld;
+            if (prompt.withMenu && menuHeld) keys.erase(keys.begin());
+            float keysWidth = plus ? PadGlyphs::Combo(nullptr, keys, 0, 0, h) : PadGlyphs::Width(keys, h);
+            float wordWidth = ImGui::CalcTextSize(prompt.word.c_str()).x;
+            float itemWidth = keysWidth + keyGap + wordWidth;
+            if (x > sidePad && x + itemWidth > width - sidePad) {
+                x = sidePad;
+                y += h + lineGap;
+            }
+            if (list) {
+                float alpha = menuHeld && !prompt.withMenu ? 0.35f : 1;
+                ImU32 ink = Controls::Color(alpha < 1 ? theme.faint : theme.text);
+                float textY = at.y + y + (h - ImGui::GetTextLineHeight()) / 2;
+                if (plus) PadGlyphs::Combo(list, keys, at.x + x, at.y + y, h, alpha, colors);
+                else PadGlyphs::Draw(list, keys, at.x + x, at.y + y, h, alpha, colors);
+                list->AddText(ImVec2(at.x + x + keysWidth + keyGap, textY), ink, prompt.word.c_str());
+            }
+            x += itemWidth + itemGap;
+        }
+        return std::ceil(y + h + topPad);
+    }
+
     // the mouse takes over from the controller
     static void leavePad() {
         padArea = padMoveTo = PadArea::None;
@@ -1628,6 +1700,10 @@ namespace Overlay {
         sidebarWidth = std::clamp(sidebarWidth, sidebarMin, sidebarMax);
 
         ImVec2 contentSize = ImGui::GetContentRegionAvail();
+        // the controller's keys under the list and the page
+        std::vector<MenuPrompt> prompts = menuPrompts();
+        float promptHeight = menuPromptRow(prompts, contentSize.x);
+        contentSize.y -= promptHeight;
         PadSpot spotNow = PadSpot::Other;
         int spotPageNow = -1;
 
@@ -1868,8 +1944,16 @@ namespace Overlay {
         ImVec2 pageMin = ImGui::GetCursorScreenPos();
         ImVec2 windowMax(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y);
         float rounding = ImGui::GetStyle().WindowRounding;
-        drawList->AddRectFilled(pageMin, windowMax, Controls::Color(theme.page), rounding, ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersBottomRight);
-        drawList->AddRect(pageMin, ImVec2(windowMax.x + rounding, windowMax.y + rounding), Controls::Color(theme.cardLine), rounding, 1.0f, ImDrawFlags_RoundCornersTopLeft);
+        // above the controller's keys while they're shown, a line between
+        if (promptHeight > 0) {
+            ImVec2 pageMax(windowMax.x, windowMax.y - promptHeight);
+            drawList->AddRectFilled(pageMin, pageMax, Controls::Color(theme.page), rounding, ImDrawFlags_RoundCornersTopLeft);
+            drawList->AddRect(pageMin, ImVec2(pageMax.x + rounding, pageMax.y), Controls::Color(theme.cardLine), rounding, 1.0f, ImDrawFlags_RoundCornersTopLeft);
+            drawList->AddLine(ImVec2(ImGui::GetWindowPos().x, pageMax.y), ImVec2(pageMin.x, pageMax.y), Controls::Color(theme.cardLine));
+        } else {
+            drawList->AddRectFilled(pageMin, windowMax, Controls::Color(theme.page), rounding, ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersBottomRight);
+            drawList->AddRect(pageMin, ImVec2(windowMax.x + rounding, windowMax.y + rounding), Controls::Color(theme.cardLine), rounding, 1.0f, ImDrawFlags_RoundCornersTopLeft);
+        }
 
         // the scrollbar keeps its room, so nothing moves when the page grows,
         // and shows only once there's something to scroll
@@ -2083,6 +2167,10 @@ namespace Overlay {
         Controls::StepValue(0);
 
         ImGui::EndChild();
+        if (promptHeight > 0) {
+            ImVec2 rowAt(ImGui::GetWindowPos().x, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - promptHeight);
+            menuPromptRow(prompts, ImGui::GetWindowSize().x, ImGui::GetWindowDrawList(), rowAt);
+        }
 
         ImVec2 menuPos = ImGui::GetWindowPos();
         ImVec2 menuSize = ImGui::GetWindowSize();

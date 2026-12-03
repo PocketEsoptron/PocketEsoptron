@@ -23,8 +23,8 @@ namespace PadGlyphs {
         return IM_COL32(rgba >> 24, (rgba >> 16) & 0xFF, (rgba >> 8) & 0xFF, int((rgba & 0xFF) * alpha));
     }
 
-    static void drawKey(ImDrawList* list, Key key, float x, float y, float h, float alpha) {
-        ImU32 fill = faded(0xECECECFF, alpha), ink = faded(0x1B1B1BFF, alpha);
+    static void drawKey(ImDrawList* list, Key key, float x, float y, float h, float alpha, Colors colors) {
+        ImU32 fill = faded(colors.fill, alpha), ink = faded(colors.ink, alpha);
         float w = keyWidth(key, h);
         if (bumper(key)) {
             list->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h * 0.6f), fill, h * 0.5f, ImDrawFlags_RoundCornersTop);
@@ -53,10 +53,23 @@ namespace PadGlyphs {
         }
     }
 
-    void Draw(ImDrawList* list, const std::vector<Key>& keys, float x, float y, float h, float alpha) {
+    void Draw(ImDrawList* list, const std::vector<Key>& keys, float x, float y, float h, float alpha, Colors colors) {
         for (Key key : keys) {
-            drawKey(list, key, x, y, h, alpha);
+            drawKey(list, key, x, y, h, alpha, colors);
             x += keyWidth(key, h) + h * GAP;
         }
+    }
+
+    float Combo(ImDrawList* list, const std::vector<Key>& keys, float x, float y, float h, float alpha, Colors colors) {
+        if (keys.empty()) return 0;
+        std::vector<Key> rest(keys.begin() + 1, keys.end());
+        float gap = h * 0.4f, first = keyWidth(keys[0], h);
+        float restAt = first + gap * 2 + ImGui::CalcTextSize("+").x;
+        if (list) {
+            Draw(list, { keys[0] }, x, y, h, alpha, colors);
+            list->AddText(ImVec2(x + first + gap, y + (h - ImGui::GetTextLineHeight()) / 2), faded(colors.fill, alpha), "+");
+            Draw(list, rest, x + restAt, y, h, alpha, colors);
+        }
+        return restAt + Width(rest, h);
     }
 }

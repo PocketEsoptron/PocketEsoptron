@@ -10,6 +10,13 @@ namespace PadGlyphs {
 
     // how wide keys drawn h tall are, side by side
     float Width(const std::vector<Key>& keys, float h);
+    // a key's ground and the drawing on it, 0xRRGGBBAA like the theme's
+    struct Colors {
+        unsigned int fill = 0xECECECFF, ink = 0x1B1B1BFF;
+    };
     // keys side by side from x, y as the top left; alpha below 1 fades them
-    void Draw(ImDrawList* list, const std::vector<Key>& keys, float x, float y, float h, float alpha = 1);
+    void Draw(ImDrawList* list, const std::vector<Key>& keys, float x, float y, float h, float alpha = 1, Colors colors = {});
+    // the same with a + after the first key, as Menu + LB; gives the width,
+    // drawn only when list is given
+    float Combo(ImDrawList* list, const std::vector<Key>& keys, float x, float y, float h, float alpha = 1, Colors colors = {});
 }

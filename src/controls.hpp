@@ -242,6 +242,8 @@ namespace Controls {
     // name, 0 when there are none. dotted: the tabs with an attention dot, by
     // index; each tab keeps room for one.
     int Tabs(const char* id, const std::vector<std::string>& names, const std::vector<bool>& dotted = {});
+    // a tab row was drawn this frame or the last
+    bool TabsShown();
     // the tab row id opens on the tab with this name the next time it's
     // drawn, if it has one
     void OpenTab(const char* id, const std::string& name);
@@ -331,6 +333,8 @@ namespace Controls {
     // the item drawn last was right-clicked, or holds the highlight as
     // Menu+Up asked for its menu
     bool ItemMenuAsked();
+    // the item holding the highlight has a menu, as of this frame or the last
+    bool HighlightHasMenu();
     float FolderButtonWidth(const char* label);
     // how far a folder's pages sit in from it
     float PageIndent();
