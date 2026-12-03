@@ -205,6 +205,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClCompile Include="src\screens.cpp" />
     <ClCompile Include="src\controller.cpp" />
     <ClCompile Include="src\controller_buttons.cpp" />
+    <ClCompile Include="src\map_pointer.cpp" />
+    <ClCompile Include="src\pad_glyphs.cpp" />
     <ClCompile Include="src\settings.cpp" />
     <ClCompile Include="src\stats.cpp" />
     <ClCompile Include="src\triggers.cpp" />
@@ -214,6 +216,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\
     <ClCompile Include="tests\accounts_tests.cpp" />
     <ClCompile Include="tests\controller_tests.cpp" />
     <ClCompile Include="tests\controller_reach_tests.cpp" />
+    <ClCompile Include="tests\map_pointer_tests.cpp" />
     <ClCompile Include="tests\controls_tests.cpp" />
     <ClCompile Include="tests\credentials_tests.cpp" />
     <ClCompile Include="tests\notices_tests.cpp" />

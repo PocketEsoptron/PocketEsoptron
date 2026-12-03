@@ -294,11 +294,35 @@ local function drawCount(x, y, half, count)
     map.drawBubble(x, y, half, count > 999 and "999+" or tostring(count))
 end
 
+-- how far round the pointer a badge still takes it, 0 with the mouse
+local pointerReach = 0
+
 -- only the middle of a badge takes taps, so the map can still be dragged from
--- right next to one; only the one under the mouse is claimed
-local function tapped(x, y, tapHalf, mouseX, mouseY)
-    return tapHalf and mouseX and math.abs(mouseX - x) <= tapHalf and math.abs(mouseY - y) <= tapHalf
-        and ClickArea(x - tapHalf, y - tapHalf, x + tapHalf, y + tapHalf)
+-- right next to one; only the ones the pointer reaches are claimed. Gives
+-- tapped, right-clicked and pointed at (the mouse or the controller on it).
+-- marked: what a right-click does to it, nil for nothing. open: the open
+-- guide shows it, the controller's pointer goes onto it
+local function tapped(x, y, tapHalf, mouseX, mouseY, marked, open)
+    if not (tapHalf and mouseX) then return false, false, false end
+    local near = tapHalf + pointerReach
+    if math.abs(mouseX - x) > near or math.abs(mouseY - y) > near then return false, false, false end
+    local rightHint
+    if marked ~= nil then rightHint = marked and "Unmark" or "Mark" end
+    local clicked, hovered, right = ClickArea(x - tapHalf, y - tapHalf, x + tapHalf, y + tapHalf,
+        { thing = true, hint = guide.open and "Close" or "Open", rightHint = rightHint, selected = open })
+    return clicked, right, hovered
+end
+
+-- of the ones pointed at, the one nearest the pointer is in front and takes the tap
+local front = {}
+local function frontStart() front.at, front.distance, front.clicked, front.right = nil, nil, false, false end
+local function frontTake(at, x, y, clicked, right, pointed, mouseX, mouseY)
+    if not pointed then return end
+    front.clicked, front.right = front.clicked or clicked, front.right or right
+    local distance = (x - mouseX) ^ 2 + (y - mouseY) ^ 2
+    if not front.at or distance < front.distance then
+        front.at, front.distance, front.x, front.y = at, distance, x, y
+    end
 end
 
 local shownBuckets = { n = 0, bucket = {}, x = {}, y = {} }
@@ -319,7 +343,7 @@ local function drawMerged(view, rules, half, tapHalf, mouseX, mouseY)
             end
         end
     end)
-    local tappedBucket
+    frontStart()
     -- the other layers first, so the layer showing is on top
     for _, faint in ipairs({ true, false }) do
         for i = 1, n do
@@ -330,7 +354,10 @@ local function drawMerged(view, rules, half, tapHalf, mouseX, mouseY)
                 local shrink = arrow and map.OTHER_LAYER or 1
                 drawBadge(x, y, half, #bucket.stack == 1 and bucket.stack[1] or nil, bucket.type, allCollected(bucket), arrow, false)
                 if #bucket.stack > 1 then drawCount(x, y, half * shrink, #bucket.stack) end
-                if tapped(x, y, tapHalf and tapHalf * shrink, mouseX, mouseY) then tappedBucket = bucket end
+                local marked
+                if #bucket.stack == 1 then marked = collected.has(bucket.stack[1].id) end
+                local clicked, right, pointed = tapped(x, y, tapHalf and tapHalf * shrink, mouseX, mouseY, marked)
+                frontTake(i, x, y, clicked, right, pointed, mouseX, mouseY)
             end
         end
     end
@@ -342,12 +369,34 @@ local function drawMerged(view, rules, half, tapHalf, mouseX, mouseY)
         local y = view.centerY + (point.y - view.lat) / upp
         drawBadge(x, y, half, point, point.type, collected.has(point.id), selection.layerArrow(point, rules.groupId, rules.floorId), true)
     end
+    -- the pointed one on top of all, unless it's the open one
+    local pointedBucket = front.at and shownBuckets.bucket[front.at]
+    local pointedOpen = false
+    for _, point in ipairs(pointedBucket and pointedBucket.stack or {}) do pointedOpen = pointedOpen or point == (open and open.point) end
+    if pointedBucket and not pointedOpen then
+        local stack = pointedBucket.stack
+        local arrow = pointedBucket.other and selection.layerArrow(stack[1], rules.groupId, rules.floorId)
+        drawBadge(front.x, front.y, half, #stack == 1 and stack[1] or nil, pointedBucket.type, allCollected(pointedBucket), arrow, false)
+        if #stack > 1 then drawCount(front.x, front.y, half * (arrow and map.OTHER_LAYER or 1), #stack) end
+    end
+    local tappedBucket = front.clicked and pointedBucket
+    local rightBucket = front.right and pointedBucket
     if tappedBucket then guide.tap(tappedBucket.stack, view.mapId) end
+    -- an open guide follows the controller's pointer
+    if pointedBucket and pointerReach > 0 and guide.open and not tappedBucket then guide.follow(pointedBucket.stack, view.mapId) end
+    -- a right-click marks a lone one, a merged one opens like a tap
+    if rightBucket and #rightBucket.stack == 1 then
+        local id = rightBucket.stack[1].id
+        collected.set(id, not collected.has(id))
+    elseif rightBucket then
+        guide.tap(rightBucket.stack, view.mapId)
+    end
 end
 
 local function drawEach(view, rules, half, tapHalf, mouseX, mouseY)
     local n = onScreen.n
-    local tappedAt, openAt, hoverAt
+    local openAt, hoverAt
+    frontStart()
     for _, faint in ipairs({ true, false }) do
         for i = 1, n do
             local point = onScreen.point[i]
@@ -358,7 +407,9 @@ local function drawEach(view, rules, half, tapHalf, mouseX, mouseY)
                 local arrow = other and selection.layerArrow(point, rules.groupId, rules.floorId)
                 drawBadge(x, y, half, point, point.type, collected.has(point.id), arrow, false)
                 local tapAt = tapHalf and (arrow and tapHalf * map.OTHER_LAYER or tapHalf)
-                if tapped(x, y, tapAt, mouseX, mouseY) then tappedAt = i end
+                local isOpen = guide.open ~= nil and guide.open.point.id == point.id
+                local clicked, right, pointed = tapped(x, y, tapAt, mouseX, mouseY, collected.has(point.id), isOpen)
+                frontTake(i, x, y, clicked, right, pointed, mouseX, mouseY)
                 local reach = arrow and half * map.OTHER_LAYER or half
                 if mouseX and math.abs(mouseX - x) <= reach and math.abs(mouseY - y) <= reach and finds.backAt(point.id) then
                     hoverAt = i
@@ -372,20 +423,66 @@ local function drawEach(view, rules, half, tapHalf, mouseX, mouseY)
         drawBadge(onScreen.x[openAt], onScreen.y[openAt], half, point, point.type, collected.has(point.id),
             selection.layerArrow(point, rules.groupId, rules.floorId), true)
     end
+    -- the pointed one on top of all, unless it's the open one
+    local pointedAt = front.at
+    local tappedAt = front.clicked and pointedAt
+    local rightAt = front.right and pointedAt
+    if pointedAt and pointedAt ~= openAt then
+        local point = onScreen.point[pointedAt]
+        local arrow = selection.otherLayer(point, rules.groupId, rules.floorId) and selection.layerArrow(point, rules.groupId, rules.floorId)
+        drawBadge(onScreen.x[pointedAt], onScreen.y[pointedAt], half, point, point.type, collected.has(point.id), arrow, false)
+    end
     if hoverAt then drawBackLabel(onScreen.x[hoverAt], onScreen.y[hoverAt], half, onScreen.point[hoverAt]) end
+    -- with the controller: every badge reaching into the game's ring, nearest
+    -- the middle first, from the tapped one round; nil when it's outside
+    local function ringStackAt(at)
+        if pointerReach <= 0 or not tapHalf then return nil end
+        local ring = {}
+        for i = 1, n do
+            local point = onScreen.point[i]
+            local h = selection.otherLayer(point, rules.groupId, rules.floorId) and tapHalf * map.OTHER_LAYER or tapHalf
+            local gapX = math.max(math.abs(onScreen.x[i] - mouseX) - h, 0)
+            local gapY = math.max(math.abs(onScreen.y[i] - mouseY) - h, 0)
+            if gapX * gapX + gapY * gapY <= pointerReach * pointerReach then ring[#ring + 1] = i end
+        end
+        local function far(i) return (onScreen.x[i] - mouseX) ^ 2 + (onScreen.y[i] - mouseY) ^ 2 end
+        table.sort(ring, function(a, b)
+            if far(a) ~= far(b) then return far(a) < far(b) end
+            return a < b
+        end)
+        local from
+        for k, i in ipairs(ring) do if i == at then from = k end end
+        if not from then return nil end
+        local stack = {}
+        for k = 0, #ring - 1 do stack[#stack + 1] = onScreen.point[ring[(from - 1 + k) % #ring + 1]] end
+        return stack
+    end
+
     -- a tap takes every one that overlaps the tapped one, at the size each is drawn
-    if tappedAt then
+    local function stackAt(at)
+        local ringStack = ringStackAt(at)
+        if ringStack then return ringStack end
         local function drawnHalf(point)
             return selection.otherLayer(point, rules.groupId, rules.floorId) and half * map.OTHER_LAYER or half
         end
-        local stack = { onScreen.point[tappedAt] }
-        local own = drawnHalf(onScreen.point[tappedAt])
+        local stack = { onScreen.point[at] }
+        local own = drawnHalf(onScreen.point[at])
         for i = 1, n do
-            local dx, dy = onScreen.x[i] - onScreen.x[tappedAt], onScreen.y[i] - onScreen.y[tappedAt]
+            local dx, dy = onScreen.x[i] - onScreen.x[at], onScreen.y[i] - onScreen.y[at]
             local reach = own + drawnHalf(onScreen.point[i])
-            if i ~= tappedAt and dx * dx + dy * dy < reach * reach then stack[#stack + 1] = onScreen.point[i] end
+            if i ~= at and dx * dx + dy * dy < reach * reach then stack[#stack + 1] = onScreen.point[i] end
         end
-        guide.tap(stack, view.mapId)
+        return stack
+    end
+    if tappedAt then guide.tap(stackAt(tappedAt), view.mapId) end
+    -- an open guide follows the controller's pointer
+    if pointedAt and pointerReach > 0 and guide.open and not tappedAt and not guide.following(onScreen.point[pointedAt].id) then
+        guide.follow(stackAt(pointedAt), view.mapId)
+    end
+    -- a right-click marks or unmarks the one under the pointer
+    if rightAt then
+        local id = onScreen.point[rightAt].id
+        collected.set(id, not collected.has(id))
     end
 end
 
@@ -517,8 +614,10 @@ function map.draw(view)
         GetSetting("hideCollectedMap"), open and open.point.id)
 
     local tapHalf = GetSetting("tapGuides") and half * 0.6 or nil
-    local mouseX, mouseY = GetMousePosition()
-    if guide.covers(mouseX, mouseY) then tapHalf = nil end
+    local mouseX, mouseY, reach = GetMousePosition()
+    pointerReach = reach or 0
+    -- the controller's pointer goes onto markers under the guide too
+    if pointerReach == 0 and guide.covers(mouseX, mouseY) then tapHalf = nil end
 
     local right = view.panelLeft or view.right
     PushClipRect(view.left, view.top, right, view.bottom)

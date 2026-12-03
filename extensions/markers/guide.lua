@@ -24,8 +24,11 @@ local ZOOM_RESTARTS = 0.02
 -- a tapped picture shown over the whole map, until the next tap
 local bigPicture
 
+-- the one the open guide last followed onto
+local followed
+
 function guide.close()
-    guide.open, rect, bigPicture = nil, nil, nil
+    guide.open, rect, bigPicture, followed = nil, nil, nil, nil
 end
 
 function guide.covers(x, y)
@@ -42,15 +45,40 @@ local function show(at)
     commentAt = 1
 end
 
--- the same spot tapped again closes it
-function guide.tap(stack, mapId)
-    if guide.open and guide.open.stack[1].id == stack[1].id then
-        guide.close()
+-- the open guide followed onto this one last
+function guide.following(id)
+    return followed == id
+end
+
+local function indexIn(stack, id)
+    for i, point in ipairs(stack) do
+        if point.id == id then return i end
+    end
+end
+
+-- opens on stack[1] with the ones on its spot, or shows it if the open guide has it
+function guide.follow(stack, mapId)
+    local id = stack[1].id
+    if followed == id then return end
+    followed = id
+    local at = guide.open and indexIn(guide.open.stack, id)
+    if at then
+        if at ~= guide.open.at then show(at) end
         return
     end
     guide.open = { stack = stack, map = mapId }
     show(1)
     if PermissionState("network") == "not_asked" then AskForPermission("network") end
+end
+
+-- the same spot tapped again closes it
+function guide.tap(stack, mapId)
+    if guide.open and followed == stack[1].id then
+        guide.close()
+        return
+    end
+    followed = nil
+    guide.follow(stack, mapId)
 end
 
 -- sizes are for 100%, k is the guide size picked
@@ -61,14 +89,66 @@ local theme
 
 local GREEN, GREEN_HOVER = 0x3F9E5AFF, 0x52B96FFF
 
-local function button(x0, y0, x1, y1, label, size, active)
-    local clicked, hovered = ClickArea(x0, y0, x1, y1)
-    local fill = hovered and theme.picked or theme.button
-    if active then fill = hovered and GREEN_HOVER or GREEN end
+-- the controller drives the map: buttons show the keys that press them
+local padOn = false
+
+-- the keys for pad as tall as text of size
+local function keysHeight(size) return size * 1.15 end
+
+-- how wide a button with the controller's keys has to be
+local function keysButtonWidth(pad, size)
+    return math.max(px(44), PadKeysSize(pad, keysHeight(size)) + px(20))
+end
+
+-- how: active (green), primary (the accent), pad (the controller key or
+-- combo that presses it too, shown on it with the controller), keysOnly (the
+-- keys in place of the label)
+local function button(x0, y0, x1, y1, label, size, how)
+    how = how or {}
+    local clicked, hovered = ClickArea(x0, y0, x1, y1, how.pad and { pad = how.pad } or nil)
+    local fill, ink = hovered and theme.picked or theme.button, theme.text
+    if how.active then fill = hovered and GREEN_HOVER or GREEN end
+    if how.primary then fill, ink = theme.accent, theme.onAccent end
     DrawRect(x0, y0, x1, y1, fill, { rounding = (y1 - y0) / 2 })
     local w, h = TextSize(label, size)
-    DrawText(label, (x0 + x1 - w) / 2, (y0 + y1 - h) / 2, size, theme.text)
+    local keys, kh = 0, keysHeight(size)
+    if padOn and how.pad then keys = PadKeysSize(how.pad, kh) end
+    if keys > 0 and how.keysOnly then
+        DrawPadKeys(how.pad, (x0 + x1 - keys) / 2, (y0 + y1 - kh) / 2, kh)
+    elseif keys > 0 then
+        local gap = px(8)
+        local left = (x0 + x1 - keys - gap - w) / 2
+        DrawPadKeys(how.pad, left, (y0 + y1 - kh) / 2, kh)
+        DrawText(label, left + keys + gap, (y0 + y1 - h) / 2, size, ink)
+    else
+        DrawText(label, (x0 + x1 - w) / 2, (y0 + y1 - h) / 2, size, ink)
+    end
     return clicked
+end
+
+-- a pair of < > buttons at the row's end, the controller's keys on them
+-- when it drives the map; gives the row's height. Each is called when tapped.
+local function arrows(xEnd, y, size, pads, onBack, onNext)
+    local h = padOn and px(32) or px(26)
+    local backW = padOn and keysButtonWidth(pads[1], size) or px(32)
+    local nextW = padOn and keysButtonWidth(pads[2], size) or px(32)
+    local nextX = xEnd - nextW
+    local backX = nextX - px(6) - backW
+    if button(backX, y, backX + backW, y + h, "<", size, { pad = pads[1], keysOnly = true }) then onBack() end
+    if button(nextX, y, xEnd, y + h, ">", size, { pad = pads[2], keysOnly = true }) then onNext() end
+    return h, xEnd - backX
+end
+
+-- a key and what it does, as a line of the card; gives its height
+local function keyLine(pad, words, x, y, size, draw)
+    if not padOn then return 0 end
+    local kh = keysHeight(size)
+    if draw then
+        DrawPadKeys(pad, x, y, kh)
+        local _, h = TextSize(words, size)
+        DrawText(words, x + PadKeysSize(pad, kh) + px(8), y + (kh - h) / 2, size, theme.muted)
+    end
+    return kh + px(8)
 end
 
 -- text in lines that fit width, gives back how tall it is
@@ -87,9 +167,10 @@ local function picture(url, width, maxHeight)
     return image, w * scale, h * scale
 end
 
-local function drawPicture(image, url, x, y, w, h)
+-- big: View shows this one big, while none is
+local function drawPicture(image, url, x, y, w, h, big)
     DrawImage(image, x, y, x + w, y + h)
-    if ClickArea(x, y, x + w, y + h) then bigPicture = url end
+    if ClickArea(x, y, x + w, y + h, big and not bigPicture and { pad = "View" } or nil) then bigPicture = url end
 end
 
 -- the tapped picture as big as the map lets it, a tap anywhere closes it
@@ -108,7 +189,17 @@ local function drawBig(view, right, wasBigPicture)
     rect = { view.left, view.top, right, view.bottom }
     DrawRect(view.left, view.top, right, view.bottom, 0x00000099)
     DrawImage(image, x, y, x + w, y + h)
-    if ClickArea(view.left, view.top, right, view.bottom) and wasBigPicture then bigPicture = nil end
+    if ClickArea(view.left, view.top, right, view.bottom, { pad = "View" }) and wasBigPicture then bigPicture = nil end
+    if padOn then
+        local size = px(16)
+        local kh = keysHeight(size)
+        local keys = PadKeysSize("View", kh)
+        local tw, th = TextSize("Close", size)
+        local lineW = keys + px(8) + tw
+        local lx, ly = (view.left + right - lineW) / 2, math.min(y + h + px(12), view.bottom - kh - px(12))
+        DrawPadKeys("View", lx, ly, kh)
+        DrawText("Close", lx + keys + px(8), ly + (kh - th) / 2, size, 0xFFFFFFFF)
+    end
 end
 
 local function toggleRoutes(kind, routes)
@@ -144,7 +235,7 @@ local function layout(info, x0, y0, width, maxPicture, draw)
         if #routes > 0 then
             local on = shown_routes[point.type] ~= nil
             local label = "Routes (" .. #routes .. ")"
-            if button(x + inner - px(100), y - px(2), x + inner - px(36), y + px(28), label, text, on) then
+            if button(x + inner - px(100), y - px(2), x + inner - px(36), y + px(28), label, text, { active = on }) then
                 toggleRoutes(point.type, routes)
             end
         end
@@ -153,20 +244,24 @@ local function layout(info, x0, y0, width, maxPicture, draw)
 
     local count = #open.stack
     if count > 1 then
+        local rowHeight = padOn and px(32) or px(26)
         if draw then
-            textBlock(open.at .. " of " .. count .. " here", x, y + px(4), text, theme.muted, inner - px(80), true)
             -- the next one shows from the next frame, this one is drawn whole
-            if button(x + inner - px(70), y, x + inner - px(38), y + px(26), "<", text) then nextAt = open.at - 1 end
-            if button(x + inner - px(32), y, x + inner, y + px(26), ">", text) then nextAt = open.at + 1 end
+            local _, used = arrows(x + inner, y, text, { "LB", "RB" },
+                function() nextAt = open.at - 1 end, function() nextAt = open.at + 1 end)
+            local _, th = TextSize("1", text)
+            textBlock(open.at .. " of " .. count .. " here", x, y + (rowHeight - th) / 2, text, theme.muted, inner - used - px(10), true)
         end
-        y = y + px(36)
+        y = y + rowHeight + px(10)
     end
 
     local isCollected = collected.has(point.id)
-    if draw and button(x, y, x + inner, y + px(32), isCollected and "Collected, tap to undo" or "Mark as collected", text) then
+    local markHeight = padOn and px(36) or px(32)
+    if draw and button(x, y, x + inner, y + markHeight, isCollected and "Collected, tap to undo" or "Mark as collected", text,
+        { primary = not isCollected, pad = "Up" }) then
         collected.set(point.id, not isCollected)
     end
-    y = y + px(46)
+    y = y + markHeight + px(14)
 
     if PermissionState("network") ~= "allowed" then
         return y + textBlock("Comments need Network Access, on this extension's Permissions tab.", x, y, text, theme.muted, inner, draw) + px(16) - y0
@@ -179,10 +274,14 @@ local function layout(info, x0, y0, width, maxPicture, draw)
         return y + textBlock(message, x, y, text, theme.muted, inner, draw) + px(16) - y0
     end
 
+    -- View shows the comment's picture big, or this one when it has none
+    local shownComment = info.comments[math.max(1, math.min(commentAt, #info.comments))]
+    local commentPicture = shownComment and shownComment.picture and shownComment.picture ~= ""
     local image, w, h = picture(info.picture, inner, maxPicture)
     if image then
-        if draw then drawPicture(image, info.picture, x + (inner - w) / 2, y, w, h) end
+        if draw then drawPicture(image, info.picture, x + (inner - w) / 2, y, w, h, not commentPicture) end
         y = y + h + px(10)
+        if not commentPicture then y = y + keyLine("View", "Big picture", x, y, text, draw) end
     end
     if info.text ~= "" then
         y = y + textBlock(info.text, x, y, text, theme.text, inner, draw) + px(12)
@@ -200,23 +299,22 @@ local function layout(info, x0, y0, width, maxPicture, draw)
     commentAt = math.max(1, math.min(commentAt, #comments))
     if draw then
         DrawRect(x, y, x + inner, y + 1, theme.line)
-        textBlock("From appsample  " .. commentAt .. " / " .. #comments, x, y + px(12), text, theme.muted, inner - px(80), true)
+        local used = 0
         if #comments > 1 then
-            if button(x + inner - px(70), y + px(8), x + inner - px(38), y + px(34), "<", text) then
-                commentAt = commentAt == 1 and #comments or commentAt - 1
-            end
-            if button(x + inner - px(32), y + px(8), x + inner, y + px(34), ">", text) then
-                commentAt = commentAt == #comments and 1 or commentAt + 1
-            end
+            used = select(2, arrows(x + inner, y + px(8), text, { "Menu+LB", "Menu+RB" },
+                function() commentAt = commentAt == 1 and #comments or commentAt - 1 end,
+                function() commentAt = commentAt == #comments and 1 or commentAt + 1 end))
         end
+        textBlock("From appsample  " .. commentAt .. " / " .. #comments, x, y + px(12), text, theme.muted, inner - used - px(10), true)
     end
-    y = y + px(44)
+    y = y + (padOn and px(50) or px(44))
 
     local comment = comments[commentAt]
     image, w, h = picture(comment.picture, inner, maxPicture)
     if image then
-        if draw then drawPicture(image, comment.picture, x + (inner - w) / 2, y, w, h) end
+        if draw then drawPicture(image, comment.picture, x + (inner - w) / 2, y, w, h, true) end
         y = y + h + px(8)
+        y = y + keyLine("View", "Big picture", x, y, text, draw)
     end
     if comment.text ~= "" then
         y = y + textBlock(comment.text, x, y, text, theme.text, inner, draw) + px(6)
@@ -232,6 +330,8 @@ function guide.draw(view, half)
     local open = guide.open
     if not open then return end
     theme = GetTheme()
+    local _, _, reach = GetMousePosition()
+    padOn = reach ~= nil and reach > 0
     local info = GetPointGuide(open.point.id)
     local markerX = view.centerX + (open.point.x - view.lng) / view.unitsPerPixel
     local markerY = view.centerY + (open.point.y - view.lat) / view.unitsPerPixel

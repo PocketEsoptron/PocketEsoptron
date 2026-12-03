@@ -19,6 +19,9 @@
 #include "triggers.hpp"
 #include "key_choices.hpp"
 #include "settings.hpp"
+#include "controller.hpp"
+#include "map_pointer.hpp"
+#include "pad_glyphs.hpp"
 #include <imgui_internal.h>
 #include "notices.hpp"
 #include "screen_pictures.hpp"
@@ -203,6 +206,8 @@ namespace LuaFunctions {
 		global("DrawBadge", DisplayOverlay, DrawBadge);
 		global("DrawBubble", DisplayOverlay, DrawBubble);
 		global("TextSize", None, TextSize);
+		global("DrawPadKeys", DisplayOverlay, DrawPadKeys);
+		global("PadKeysSize", None, PadKeysSize);
 		global("GetTheme", None, GetTheme);
 		global("PushClipRect", DisplayOverlay, PushClipRect);
 		global("PopClipRect", DisplayOverlay, PopClipRect);
@@ -1880,13 +1885,29 @@ namespace LuaFunctions {
 	// Clicks in the box go to the overlay from the next frame on, while one of
 	// the known screens is up. Nothing while the cursor is over the menu or another
 	// of the overlay's windows, so they always stay usable.
-	std::tuple<bool, bool> ClickArea(float x0, float y0, float x1, float y1) {
-		if (!inFrame("ClickArea")) return { false, false };
+	std::tuple<bool, bool, bool> ClickArea(float x0, float y0, float x1, float y1, sol::optional<sol::table> options) {
+		if (!inFrame("ClickArea")) return { false, false, false };
 		Overlay::ClaimMouse(x0, y0, x1, y1, Extensions::currentExtension ? Extensions::currentExtension->name : std::string());
-		if (!Screens::now().any()) return { false, false };
-		if (ImGui::GetIO().WantCaptureMouse) return { false, false };
+		if (!Screens::now().any()) return { false, false, false };
+		MapPointer::Pointer& pointer = MapPointer::Get();
+		if (pointer.on()) {
+			bool thing = options && options->get_or("thing", false);
+			MapPointer::Combo pad = MapPointer::Combo::None;
+			std::string padName = options ? options->get_or<std::string>("pad", "") : "";
+			if (!padName.empty()) {
+				if (auto named = MapPointer::ComboNamed(padName)) pad = *named;
+				else Extensions::logOnce("ClickArea", "knows no pad named " + padName + ", only Menu+LB, Menu+RB, Menu+Up, View, LB, RB and Up");
+			}
+			MapPointer::Words words;
+			if (options) words = { options->get_or<std::string>("hint", ""), options->get_or<std::string>("rightHint", "") };
+			bool selected = options && options->get_or("selected", false);
+			MapPointer::Tap tap = pointer.area({ x0, y0, x1, y1 }, !thing, pad, words, selected);
+			return { tap.clicked, tap.hovered, tap.rightClicked };
+		}
+		if (ImGui::GetIO().WantCaptureMouse) return { false, false, false };
 		bool hovered = ImGui::IsMouseHoveringRect(ImVec2(x0, y0), ImVec2(x1, y1), false);
-		return { hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left), hovered };
+		return { hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left), hovered,
+			hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right) };
 	}
 
 	void PushClipRect(float x0, float y0, float x1, float y1) {
@@ -2563,12 +2584,15 @@ namespace LuaFunctions {
 			at = mouseFor(cursor, game, corner, anywhere);
 			if (anywhere && at && !mouseFor(cursor, game, corner, false)) Extensions::markUsed(*ext, Permission::MouseAnywhere);
 		}
+		MapPointer::Pointer& pointer = MapPointer::Get();
+		if (ext && pointer.on()) at = std::make_pair((int)pointer.middleX(), (int)pointer.middleY());
 		if (!at) {
 			results.push_back(sol::make_object(state, sol::lua_nil));
 			return results;
 		}
 		results.push_back(sol::make_object(state, at->first));
 		results.push_back(sol::make_object(state, at->second));
+		results.push_back(sol::make_object(state, pointer.reach()));
 		return results;
 	}
 	sol::table GetTheme(sol::this_state state) {
@@ -2616,6 +2640,26 @@ namespace LuaFunctions {
 		float wrap = std::max(0.0f, optionOr(options, "wrap", 0.0f));
 		ImVec2 measured = ImGui::GetFont()->CalcTextSizeA(fontSize, FLT_MAX, wrap, text.c_str());
 		return { measured.x, measured.y };
+	}
+
+	static MapPointer::PadKeys padKeys(const std::string& pad, const char* call) {
+		std::optional<MapPointer::Combo> combo = MapPointer::ComboNamed(pad);
+		if (!combo) {
+			Extensions::logOnce(call, "knows no pad named " + pad + ", only Menu+LB, Menu+RB, Menu+Up, View, LB, RB and Up");
+			return {};
+		}
+		return MapPointer::KeysFor(*combo, (Controller::Down() & ControllerButtons::Menu) != 0);
+	}
+
+	float PadKeysSize(const std::string& pad, sol::optional<float> height) {
+		if (!inFrame("PadKeysSize")) return 0;
+		return PadGlyphs::Width(padKeys(pad, "PadKeysSize").keys, height.value_or(ImGui::GetFontSize()));
+	}
+
+	void DrawPadKeys(const std::string& pad, float x, float y, sol::optional<float> height) {
+		if (!inFrame("DrawPadKeys")) return;
+		MapPointer::PadKeys shown = padKeys(pad, "DrawPadKeys");
+		PadGlyphs::Draw(ImGui::GetBackgroundDrawList(), shown.keys, x, y, height.value_or(ImGui::GetFontSize()), shown.faded ? 0.35f : 1);
 	}
 
 	void DrawRect(float x0, float y0, float x1, float y1, sol::optional<uint32_t> color, sol::optional<sol::table> options)

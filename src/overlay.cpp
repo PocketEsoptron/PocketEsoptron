@@ -8,6 +8,8 @@
 #include "controls.hpp"
 #include "keybindings.hpp"
 #include "controller.hpp"
+#include "map_pointer.hpp"
+#include "pad_glyphs.hpp"
 #include "extensions.hpp"
 #include "lua_functions.hpp"
 #include "asks.hpp"
@@ -2174,7 +2176,7 @@ namespace Overlay {
 
     // The game gets every controller press too, and in the open world every
     // button does something there, so the controller only works with the map open.
-    // A question on screen takes the controller before the menu:
+    // A question on screen takes the controller before the menu and the map:
     // the first press highlights its first button, LB/RB move, Menu presses.
     static void padInAsk(const ControllerButtons::Event& event) {
         using namespace ControllerButtons;
@@ -2207,7 +2209,111 @@ namespace Overlay {
             }
             else if (Asks::showing(mapOpen, menuOpen)) padInAsk(event);
             else if (menuOpen) padInMenu(event);
+            // a combo clicks once per press, holding it doesn't click again
+            else if (event.withMenu) {
+                using MapPointer::Combo;
+                if (event.kind == Event::Press) MapPointer::Get().combo(event.button == LB ? Combo::MenuLB : event.button == RB ? Combo::MenuRB : Combo::MenuUp);
+            }
+            else if (event.kind == Event::Press && event.button == View) MapPointer::Get().combo(MapPointer::Combo::View);
+            else if (event.kind == Event::Press && (event.button == Menu || event.button == Up))
+                MapPointer::Get().press(event.button == Up);
+            else if (event.button == LB || event.button == RB)
+                MapPointer::Get().step(event.button == LB ? -1 : 1);
         }
+    }
+
+    // the game hides the mouse while the controller drives its map
+    static bool mouseHidden() {
+        CURSORINFO cursor{ sizeof(CURSORINFO) };
+        return GetCursorInfo(&cursor) && !(cursor.flags & CURSOR_SHOWING);
+    }
+
+    static void startMapPointer() {
+        const MapTracking::MapView& view = MapTracking::GetView();
+        bool on = MapTracking::IsMapOpen() && !menuOpen && mouseHidden() && !IsRectEmpty(&view.gameRect);
+        int x = 0, y = 0;
+        if (Overlay::Window) glfwGetWindowPos(Overlay::Window, &x, &y);
+        float middleX = (view.gameRect.left + view.gameRect.right) / 2.0f - x;
+        float middleY = (view.gameRect.top + view.gameRect.bottom) / 2.0f - y;
+        // the game's ring round its middle mark, 55 px at 2160 high
+        float ring = (view.gameRect.bottom - view.gameRect.top) * 0.0255f;
+        // something in the ring moved by at least a pixel since the last frame
+        static double lat = 0, lng = 0, unitsPerPixel = 0;
+        const MapLocator::Result& at = view.result;
+        double upp = at.unitsPerPixel > 0 ? at.unitsPerPixel : 1;
+        double zoomed = unitsPerPixel > 0 ? std::abs(at.unitsPerPixel - unitsPerPixel) / upp * ring : ring;
+        bool moved = std::abs(at.lat - lat) / upp >= 1 || std::abs(at.lng - lng) / upp >= 1 || zoomed >= 1;
+        lat = at.lat;
+        lng = at.lng;
+        unitsPerPixel = at.unitsPerPixel;
+        MapPointer::Get().begin(on, middleX, middleY, ring, moved);
+    }
+
+    // keys and their words in rows on a dark chip, beside a ring: right of it,
+    // else left of it, never off the screen or over a button
+    struct PadPrompt {
+        std::vector<PadGlyphs::Key> keys;
+        std::string word;
+    };
+
+    static void drawPadPrompts(ImDrawList* list, const std::vector<PadPrompt>& prompts, ImVec2 middle, float radius) {
+        if (prompts.empty()) return;
+        float font = ImGui::GetFontSize(), h = font * 1.05f, pad = font * 0.45f, rowGap = font * 0.35f;
+        float keysWidth = 0, wordsWidth = 0;
+        for (const PadPrompt& prompt : prompts) {
+            keysWidth = std::max(keysWidth, PadGlyphs::Width(prompt.keys, h));
+            wordsWidth = std::max(wordsWidth, ImGui::CalcTextSize(prompt.word.c_str()).x);
+        }
+        float width = pad + keysWidth + font * 0.4f + wordsWidth + pad;
+        float height = pad * 2 + h * prompts.size() + rowGap * (prompts.size() - 1);
+        float y = middle.y - height / 2;
+        auto fits = [&](float left) {
+            return left >= 0 && left + width <= ImGui::GetIO().DisplaySize.x
+                && !MapPointer::Get().underButton({ left, y, left + width, y + height });
+        };
+        float x = middle.x + radius + font * 0.5f;
+        if (!fits(x)) x = middle.x - radius - font * 0.5f - width;
+        if (!fits(x)) return;
+        list->AddRectFilled(ImVec2(x, y), ImVec2(x + width, y + height), IM_COL32(20, 20, 20, 210), font * 0.6f);
+        y += pad;
+        for (const PadPrompt& prompt : prompts) {
+            PadGlyphs::Draw(list, prompt.keys, x + pad + keysWidth - PadGlyphs::Width(prompt.keys, h), y, h);
+            float textHeight = ImGui::GetTextLineHeight();
+            list->AddText(ImVec2(x + pad + keysWidth + font * 0.4f, y + (h - textHeight) / 2), IM_COL32(236, 236, 236, 255), prompt.word.c_str());
+            y += h + rowGap;
+        }
+    }
+
+    // the controller's hints on the map: the ring round the thing the pointer
+    // is on, with what Menu, D-pad Up and LB/RB do beside it; none while a
+    // button covers it, as a picture shown over the map
+    static void drawPointerHints() {
+        MapPointer::Pointer& pointer = MapPointer::Get();
+        if (!pointer.on()) return;
+        // what a button already shows isn't said again beside the ring
+        auto shownOnButton = [&](MapPointer::Combo pad) {
+            for (const MapPointer::PadBox& box : pointer.pads())
+                if (box.pad == pad) return true;
+            return false;
+        };
+        using PadGlyphs::Key;
+        ImDrawList* list = ImGui::GetBackgroundDrawList();
+        std::vector<PadPrompt> prompts;
+        std::optional<MapPointer::Picked> picked = pointer.picked();
+        ImVec2 middle(pointer.middleX(), pointer.middleY());
+        float radius = pointer.reach();
+        if (picked) {
+            const MapPointer::Box& box = picked->box;
+            middle = ImVec2((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+            if (pointer.underButton({ middle.x, middle.y, middle.x, middle.y })) return;
+            radius = std::max(box.right - box.left, box.bottom - box.top) / 2 + ImGui::GetFontSize() * 0.3f;
+            list->AddCircle(middle, radius, Controls::Color(Controls::GetTheme().accent), 0, ImGui::GetFontSize() * 0.18f);
+            prompts.push_back({ { Key::Menu }, picked->words.tap.empty() ? "Select" : picked->words.tap });
+            if (!picked->words.right.empty() && !shownOnButton(MapPointer::Combo::Up)) prompts.push_back({ { Key::Up }, picked->words.right });
+        }
+        bool stepsShown = shownOnButton(MapPointer::Combo::LB) || shownOnButton(MapPointer::Combo::RB);
+        if (pointer.things() > (picked ? 1u : 0u) && !stepsShown) prompts.push_back({ { Key::LB, Key::RB }, "Next" });
+        drawPadPrompts(list, prompts, middle, radius);
     }
 
     void MainLoop() {
@@ -2287,7 +2393,10 @@ namespace Overlay {
                 for (const std::filesystem::path& root : Extensions::extensionRoots())
                     Extensions::findNewExtensions(root, std::chrono::seconds(2));
             }
+            startMapPointer();
             Extensions::frameUpdateExtensions();
+            MapPointer::Get().end();
+            drawPointerHints();
             if (Settings::showClickBoxes) drawClickBoxes();
             DrawStartupHint();
 

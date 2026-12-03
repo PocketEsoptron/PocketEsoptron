@@ -215,6 +215,14 @@ namespace LuaFunctions {
     sol::table themeTable(const Controls::Theme& theme, sol::state_view lua);
     // width, height of the text DrawText would draw
     std::tuple<float, float> TextSize(const std::string& text, sol::optional<float> size, sol::optional<sol::table> options);
+    // DrawPadKeys(pad, x, y, height): the controller keys for a pad name
+    // ("Menu+LB", "View", "Up", as ClickArea takes) drawn as the overlay draws
+    // them, height tall (the font size without), x, y the top left. With Menu
+    // held a Menu combo shows only the key still to press, the others fade.
+    // For a button's own label while the controller drives the map
+    // (GetMousePosition's reach above 0). PadKeysSize(pad, height) is their width.
+    void DrawPadKeys(const std::string& pad, float x, float y, sol::optional<float> height);
+    float PadKeysSize(const std::string& pad, sol::optional<float> height);
     // filled, or { outline = thickness }; DrawRect also takes { rounding = radius }
     void DrawRect(float x0, float y0, float x1, float y1, sol::optional<uint32_t> color, sol::optional<sol::table> options);
     void DrawCircle(float x, float y, float radius, sol::optional<uint32_t> color, sol::optional<sol::table> options);
@@ -224,7 +232,20 @@ namespace LuaFunctions {
     // DrawBubble(x, y, radius, text, { color, sign = "clock" }): a small bubble with
     // a count or a sign, or a clock in it for something that comes back later
     void DrawBubble(float x, float y, float radius, const std::string& text, sol::optional<sol::table> options);
-    std::tuple<bool, bool> ClickArea(float x0, float y0, float x1, float y1);
+    // ClickArea(x0, y0, x1, y1, { thing = true }) gives clicked, hovered,
+    // right-clicked. With the controller on the map, the box the pointer is on
+    // is the hovered one, Menu clicks it and D-pad Up right-clicks it. thing:
+    // a thing on the map the pointer goes onto; any other box is a button,
+    // which it never goes onto. pad: "Menu+LB", "Menu+RB", "Menu+Up" or
+    // "View" clicks it then; the first box drawn with it takes it, and shows
+    // the combo on it. "LB", "RB" and "Up" too, in
+    // place of walking and right-clicking while the button is drawn. hint and
+    // rightHint: a word or two for what a tap and a right-click do, shown
+    // beside the pointer ("Select" without hint, nothing without rightHint)
+    // unless a button shows that key, and beside the combo on a box too big to
+    // cover, as a picture. selected: the pointer goes onto this box when it
+    // becomes the selected one, as the thing a card shows.
+    std::tuple<bool, bool, bool> ClickArea(float x0, float y0, float x1, float y1, sol::optional<sol::table> options);
     void PushClipRect(float x0, float y0, float x1, float y1);
     void PopClipRect();
     // Net_Get and Net_Post wait for the answer, at most 5 s. Net_Start doesn't:
@@ -321,8 +342,10 @@ namespace LuaFunctions {
     // permission's name the tab scrolls to its row and outlines it for a moment
     void OpenPermissions(sol::optional<std::string> name);
 
-    // The cursor in overlay pixels. Without Mouse anywhere only over the game
-    // window, nil anywhere else.
+    // The cursor in overlay pixels and how far round it a ClickArea box still
+    // takes it. Without Mouse anywhere only over the game window, nil anywhere
+    // else. With the controller on the map: the game's middle mark, and its
+    // ring's radius as the reach (0 with the mouse).
     sol::variadic_results GetMousePosition(sol::this_state state);
     // GetMousePosition's answer for a cursor on the screen: game is the game
     // window's client area on screen (nullopt without the game), overlay the
