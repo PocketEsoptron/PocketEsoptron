@@ -362,9 +362,31 @@ namespace ItemFiles {
 		std::cout << "[items] removed the unpacked item files of an older build" << std::endl;
 	}
 
+	// the git branch this was built from, "" for main (tools\branch_name.ps1)
+	static const std::string BRANCH =
+#include "branch.inc"
+		;
+
+	// A branch's build takes each file from the branch's own release, items-<branch>,
+	// and from map-index when that release doesn't have it or isn't there.
 	Fetch fromRelease(Net::Stopper* stopper) {
-		return [stopper](const std::string& name, std::string& body, const Net::Progress& progress) {
+		std::string branchRelease = BRANCH.empty() ? "" : Files::DOWNLOADS + "items-" + BRANCH + "/";
+		return [stopper, branchRelease](const std::string& name, std::string& body, const Net::Progress& progress) {
 			Net::Response response;
+			if (!branchRelease.empty()) {
+				// the body of a 404 isn't the file, it doesn't count for progress
+				Net::Progress found = [&response, &progress](size_t got) { return response.status != 200 || !progress || progress(got); };
+				if (!Net::get(branchRelease + name, response, false, found, stopper)) return false;
+				if (name == META_FILE) {
+					std::cout << "[items] " << (response.status == 200 ? "the pack of branch " : response.status == 404 ? "main's pack, none for branch " : "no answer for branch ") << BRANCH << std::endl;
+				}
+				if (response.status == 200) {
+					body = std::move(response.body);
+					return true;
+				}
+				if (response.status != 404) return false;
+				response = Net::Response();
+			}
 			if (!Net::get(Files::RELEASE + name, response, false, progress, stopper) || response.status != 200) return false;
 			body = std::move(response.body);
 			return true;

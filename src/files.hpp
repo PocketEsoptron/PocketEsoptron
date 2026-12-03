@@ -8,6 +8,8 @@
 // Files on disk and from the web that the map data and the map items both use.
 
 namespace Files {
+    // where a release's files are, the tag and "/" go after it
+    extern const std::string DOWNLOADS;
     // the "map-index" release, where the workflow puts what the app downloads
     extern const std::string RELEASE;
 

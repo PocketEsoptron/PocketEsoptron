@@ -108,7 +108,7 @@ namespace ItemFiles {
         bool checking = false;  // a check is running (or about to)
     };
 
-    // A file from the map-index release by name, into body. False when it
+    // A file of the items release by name (fromRelease says which), into body. False when it
     // couldn't be had; progress as for Net::get. The tests stand in for it.
     using Fetch = std::function<bool(const std::string& name, std::string& body, const Net::Progress& progress)>;
     // stopper, when given, cuts a download short from another thread
