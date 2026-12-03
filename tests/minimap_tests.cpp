@@ -113,6 +113,20 @@ TEST_CASE("the minimap's square grows with the game's size", "[minimap]") {
     CHECK(narrow.right - narrow.left == 173);
 }
 
+TEST_CASE("with a controller the minimap is in a smaller square of its own", "[minimap]") {
+    RECT pad = MiniMap::rect({ 0, 0, 1920, 1080 }, true);
+    CHECK(pad.left == 122);
+    CHECK(pad.top == 50);
+    CHECK(pad.right - pad.left == 174);
+
+    // tests/data/controller/answers.md
+    cv::Mat game = cv::imread((std::filesystem::path(__FILE__).parent_path() / "data" / "controller" / "minimap.png").string());
+    REQUIRE(!game.empty());
+    RECT keys = MiniMap::rect({ 0, 0, 1920, 1080 });
+    CHECK_FALSE(MiniMap::onScreen(game(cv::Rect(keys.left, keys.top, keys.right - keys.left, keys.bottom - keys.top))));
+    CHECK(MiniMap::onScreen(game(cv::Rect(pad.left, pad.top, pad.right - pad.left, pad.bottom - pad.top))));
+}
+
 TEST_CASE("a grab of the minimap is shrunk to the compare size", "[minimap]") {
     cv::Mat grab(416, 416, CV_8UC3, cv::Scalar(10, 20, 30));
     cv::Mat mini = MiniMap::shrink(grab);

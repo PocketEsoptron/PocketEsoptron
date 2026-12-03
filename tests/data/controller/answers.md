@@ -26,3 +26,9 @@ seconds between each:
 3. Menu held, D-pad Up tapped, Menu let go: Up with Menu, no Menu press.
 4. Menu tapped alone: Menu.
 5. View tapped alone, 1.5 s after the Menu tap: View.
+
+# minimap.png
+
+The top left 400x300 of the game at 1920x1080, out in the world while a controller is used. The
+game draws the minimap smaller there: its square is at 121.5, 49.5, 174 across. The minimap shows,
+the square the keyboard uses doesn't have it.

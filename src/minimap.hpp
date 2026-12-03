@@ -88,10 +88,13 @@ namespace MiniMap {
     // the zoom in a city
     constexpr double CITY_ZOOM = 3.0;
 
-    // the square around the minimap, in screen coords. Game is its client rect on screen.
-    extern RECT rect(const RECT& game);
+    // the square around the minimap, in screen coords. Game is its client rect
+    // on screen, pad the place the game draws it at while a controller is used.
+    extern RECT rect(const RECT& game, bool pad = false);
     // BGR or gray grab of that square to a gray SIZE x SIZE one
     extern cv::Mat shrink(const cv::Mat& grab);
+    // a grab of that square has the minimap in it, or the door out of a domain
+    extern bool onScreen(const cv::Mat& grab);
 
     // reads the tile grids from the map data's manifest
     extern void Load(const std::filesystem::path& dataFolder);

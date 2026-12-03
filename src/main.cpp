@@ -81,6 +81,11 @@ static int locatePlayer(const std::string& imagePath) {
 
     RECT rect = MiniMap::rect({ 0, 0, image.cols, image.rows });
     cv::Mat grab = image(cv::Rect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top));
+    if (!MiniMap::onScreen(grab)) {
+        RECT pad = MiniMap::rect({ 0, 0, image.cols, image.rows }, true);
+        cv::Mat other = image(cv::Rect(pad.left, pad.top, pad.right - pad.left, pad.bottom - pad.top));
+        if (MiniMap::onScreen(other)) grab = other;
+    }
     cv::Mat mini = MiniMap::shrink(grab);
     MapLocator::Index index;
     MiniMap::Watcher watcher(locateWith(index));

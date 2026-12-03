@@ -24,7 +24,9 @@
 namespace MiniMap {
     // Where the minimap is in a 1920x1080 game: the square around its circle.
     // It grows with the game's height, or its width when narrower than 16:9.
+    // With a controller the game draws it smaller, further in.
     static constexpr double LEFT = 64.0, TOP = 21.0, SIDE = 208.0, HEIGHT = 1080.0, WIDTH = 1920.0;
+    static constexpr double PAD_LEFT = 121.5, PAD_TOP = 49.5, PAD_SIDE = 174.0;
     // The minimap is searched this many compared pixels each way around the
     // last spot, WIDE when that didn't find it.
     static constexpr int REACH = 16, WIDE = 64;
@@ -459,14 +461,20 @@ namespace MiniMap {
         return inCorner(mini, door);
     }
 
-    RECT rect(const RECT& game) {
+    RECT rect(const RECT& game, bool pad) {
         double scale = std::min((game.bottom - game.top) / HEIGHT, (game.right - game.left) / WIDTH);
+        double side = pad ? PAD_SIDE : SIDE;
         RECT out;
-        out.left = game.left + (LONG)std::lround(LEFT * scale);
-        out.top = game.top + (LONG)std::lround(TOP * scale);
-        out.right = out.left + (LONG)std::lround(SIDE * scale);
-        out.bottom = out.top + (LONG)std::lround(SIDE * scale);
+        out.left = game.left + (LONG)std::lround((pad ? PAD_LEFT : LEFT) * scale);
+        out.top = game.top + (LONG)std::lround((pad ? PAD_TOP : TOP) * scale);
+        out.right = out.left + (LONG)std::lround(side * scale);
+        out.bottom = out.top + (LONG)std::lround(side * scale);
         return out;
+    }
+
+    bool onScreen(const cv::Mat& grab) {
+        cv::Mat mini = shrink(grab);
+        return shown(mini) || inDomain(mini);
     }
 
     cv::Mat shrink(const cv::Mat& grab) {
@@ -1417,6 +1425,8 @@ namespace MiniMap {
         for (const Spot& place : readPlaces()) watcher.Remember(place);
         std::string written = placesText(watcher.Places());
         bool wasOpen = false;
+        // where the game draws the minimap: the controller square after a controller was used
+        bool pad = false;
         double placesAt = 0.0;
         while (true) {
             {
@@ -1460,7 +1470,12 @@ namespace MiniMap {
             cv::Mat grab;
             bool looked = false;
             Spot spot;
-            if (game && !IsIconic(game) && Capture::getClientRectOnScreen(game, client) && Capture::grabGame(game, rect(client), grab) && !grab.empty()) {
+            if (game && !IsIconic(game) && Capture::getClientRectOnScreen(game, client) && Capture::grabGame(game, rect(client, pad), grab) && !grab.empty()) {
+                cv::Mat other;
+                if (!onScreen(grab) && Capture::grabGame(game, rect(client, !pad), other) && !other.empty() && onScreen(other)) {
+                    pad = !pad;
+                    grab = other;
+                }
                 try {
                     spot = watcher.Look(grab, seconds);
                     looked = true;
@@ -1481,7 +1496,7 @@ namespace MiniMap {
                 if (text != written) Files::writeFile(folder / "places.tsv", text);
                 written = text;
             }
-            spot.square = rect(client);
+            spot.square = rect(client, pad);
             std::lock_guard<std::mutex> lock(mutex);
             player = spot;
             if (spot.found) seenAt = seconds;
