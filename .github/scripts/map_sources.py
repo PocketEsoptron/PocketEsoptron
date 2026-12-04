@@ -2,9 +2,10 @@
 # so the hourly run only builds the part whose sources changed. Each hash
 # covers only the fields the builders read (src/map_data.cpp makePlan,
 # src/item_files.cpp write and trimPoint, src/appsample.cpp decode). The game
-# part is the ETags of the game's tables and the files with the shipped ids,
-# formulas and links (src/item_files.cpp writeGame); when the tables don't answer it's
-# left as published, the builder keeps the published tables then.
+# part is the ETags of the game's tables; when they don't answer it's left as
+# published, the builder keeps the published tables then. The code part is the
+# files the overlay is built from, the same as the exe's cache key in
+# map-index.yml.
 #
 #   python map_sources.py fetch <out file>
 #   python map_sources.py compare <current> <published>
@@ -31,9 +32,8 @@ STATIC_API = "https://sg-public-api-static.hoyolab.com/common/map_user/ys_obc"
 APPSAMPLE = "https://game-data.lemonapi.com/gim/markers_all.v5.compressed.json"
 GAME_TABLES = "https://gitlab.com/Dimbreath/animegamedata2/-/raw/main/ExcelBinOutput/"
 GAME_FILES = ["GadgetExcelConfigData.json", "GatherExcelConfigData.json", "MaterialExcelConfigData.json"]
-SHIPPED = ["src/packets/learner.cpp", "src/packets/scene.cpp", "src/packets/links.cpp"]
 HEADERS = {"Origin": "https://act.hoyolab.com", "Referer": "https://act.hoyolab.com/", "User-Agent": "genshin-overlay"}
-PARTS = ["map", "items", "appsample", "game"]
+PARTS = ["map", "items", "appsample", "game", "code"]
 
 
 def fail(text):
@@ -141,8 +141,16 @@ def game_part():
             print("map sources: " + name + " has no ETag", file=sys.stderr)
             return None
         tags.append(tag)
+    return tags
+
+
+CODE = ["src", "third_party", "genshin-overlay.vcxproj", "vcpkg.json"]
+
+
+def code_part():
     root = pathlib.Path(__file__).resolve().parents[2]
-    return [tags, [hashlib.sha256((root / name).read_bytes()).hexdigest() for name in SHIPPED]]
+    files = sorted(path for name in CODE for path in [root / name, *(root / name).rglob("*")] if path.is_file())
+    return [[path.relative_to(root).as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()] for path in files]
 
 
 def read(path):
@@ -169,6 +177,7 @@ def main():
         }
         game = game_part()
         hashes["game"] = digest(game) if game is not None else None
+        hashes["code"] = digest(code_part())
         write(sys.argv[2], hashes)
         print("map sources: " + ", ".join(part + " " + (hashes[part] or "none")[:12] for part in PARTS))
     elif command == "compare" and len(sys.argv) == 4:
@@ -177,14 +186,14 @@ def main():
             fail(sys.argv[2] + " isn't a sources file")
         changed = [part for part in PARTS if published is None or (current.get(part) is not None and published.get(part) != current[part])]
         print("map=" + str("map" in changed).lower())
-        print("items=" + str("items" in changed or "appsample" in changed or "game" in changed).lower())
+        print("items=" + str("items" in changed or "appsample" in changed or "game" in changed or "code" in changed).lower())
         print("map sources: changed " + (", ".join(changed) if changed else "nothing"), file=sys.stderr)
     elif command == "merge" and len(sys.argv) >= 5:
         published, current = read(sys.argv[2]) or {}, read(sys.argv[3])
         if current is None:
             fail(sys.argv[3] + " isn't a sources file")
         done = set(sys.argv[5:])
-        taken = {"map": "map" in done, "items": "items" in done, "appsample": "items" in done, "game": "game" in done}
+        taken = {"map": "map" in done, "items": "items" in done, "appsample": "items" in done, "game": "game" in done, "code": "items" in done}
         write(sys.argv[4], {part: current.get(part) if taken[part] and current.get(part) is not None else published.get(part) for part in PARTS})
     else:
         fail("usage: map_sources.py fetch <out> | compare <current> <published> | merge <published> <current> <out> [map] [items] [game]")

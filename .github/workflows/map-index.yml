@@ -5,7 +5,7 @@
 #
 # Every hour a quick check hashes the sources (.github/scripts/map_sources.py)
 # and only the part whose sources changed is built: the index for a map change,
-# the item files for an items, appsample or game change. Monday's run and a
+# the item files for an items, appsample, game or code change. Monday's run and a
 # manual run build both.
 
 name: Map index
@@ -46,7 +46,8 @@ jobs:
         with:
           sparse-checkout: |
             .github/scripts
-            src/packets
+            src
+            third_party
 
       - name: Check the sources
         id: decide

@@ -16,8 +16,7 @@
 #include <vector>
 
 namespace UpdateCheck {
-    static const std::string RELEASES = "https://api.github.com/repos/PocketEsoptron/PocketEsoptron/releases?per_page=30";
-    static const std::string DOWNLOADS = "https://github.com/PocketEsoptron/PocketEsoptron/releases/download/";
+    static const std::string RELEASES = "https://api.github.com/repos/PocketEsoptron/PocketEsoptron/releases?per_page=100";
     static const wchar_t* EXE = L"PocketEsoptron.exe";
 
     static std::thread worker;
@@ -114,7 +113,7 @@ namespace UpdateCheck {
                 auto url = asset.find("browser_download_url");
                 if (name == asset.end() || !name->is_string() || url == asset.end() || !url->is_string()) continue;
                 // only the app's own downloads
-                if (*url != DOWNLOADS + version + "/" + name->get<std::string>()) continue;
+                if (*url != Files::DOWNLOADS + version + "/" + name->get<std::string>()) continue;
                 if (*name == "PocketEsoptron-Setup-" + version + ".exe") best.installer = *url;
                 else if (*name == "PocketEsoptron-" + version + "-portable.zip") best.portable = *url;
                 else if (*name == "SHA256SUMS.txt") best.sums = *url;
